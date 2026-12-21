@@ -1,0 +1,175 @@
+# DeployX
+
+> **Codename:** Project Alpha-001  
+> **Goal:** A self-hosted, lightweight deployment platform (mini Vercel/Render) that builds and runs real applications from GitHub repositories inside isolated Docker containers.
+
+**Product promise:** *Connect your GitHub repository. Push your code. Get a live application.*
+
+For the full sprint roadmap, $0 infrastructure strategy, and engineering rules, see [PROJECT_FLOW.md](./PROJECT_FLOW.md).
+
+---
+
+## Architecture (Current MVP — Sprint 1 Complete)
+
+```mermaid
+flowchart LR
+    Dev["Developer / Client"] -->|HTTP :3000| Port["Port Mapping (3000:3000)"]
+    Port --> Container["Hardened Docker Container\n(node:22-alpine, non-root user)"]
+    Container --> App["Sample Node.js App\n(/ and /health)"]
+    Daemon["Docker Engine + BuildKit\n(WSL2 Ubuntu 24.04)"] -->|cgroups + Security Flags\n--restart unless-stopped| Container
+```
+
+### Planned Full Architecture (Sprints 2–6)
+1. **Build Engine:** GitHub App webhooks (HMAC SHA-256) → Redis + BullMQ queue → isolated BuildKit worker.
+2. **Deployment Engine:** PostgreSQL + Prisma state → hardened runtime containers on a separate network (no Docker socket mounted).
+3. **Networking & TLS:** Traefik v3 reverse proxy with dynamic Docker labels, subdomains, zero-downtime health-check cutover, and Let's Encrypt HTTPS.
+4. **Control Plane:** React + Vite + TypeScript + Tailwind/shadcn/ui dashboard with live Socket.IO logs and one-click rollback.
+
+---
+
+## Prerequisites
+
+- **Linux** or **Windows 11 with WSL2 (Ubuntu 24.04)**
+- **Docker Engine** with **BuildKit (`docker buildx`)**
+  - Tested on: Docker Engine `29.10.1`, Buildx `v0.39.1` (Ubuntu 24.04 LTS on WSL2)
+- **Git**
+
+---
+
+## Quickstart — Run the Sample App in Docker (`DX-001`)
+
+Clone the repository and navigate to the sample Node.js app:
+
+```bash
+git clone https://github.com/sudhanshu9199/DeployX.git
+cd DeployX/samples/node-app
+```
+
+### 1. Build the Image with BuildKit
+
+```bash
+DOCKER_BUILDKIT=1 docker build -t deployx-sample:v1 .
+```
+
+The multi-stage [Dockerfile](./samples/node-app/Dockerfile):
+- Uses `node:22-alpine` for a minimal attack surface and image size.
+- Runs as the non-root `node` user (`USER node`).
+- Includes a built-in `HEALTHCHECK` polling `/health` every 15s.
+- Uses exec-form `CMD` so Node receives `SIGTERM` directly for graceful shutdown.
+
+### 2. Run with Resource Limits, Security Hardening & Auto-Recovery
+
+```bash
+docker run -d \
+  --name dx-sample \
+  -p 3000:3000 \
+  --cpus="0.5" \
+  --memory="128m" \
+  --memory-swap="128m" \
+  --pids-limit=64 \
+  --read-only \
+  --cap-drop=ALL \
+  --security-opt=no-new-privileges:true \
+  --restart unless-stopped \
+  deployx-sample:v1
+```
+
+| Flag | Purpose |
+| :--- | :--- |
+| `-p 3000:3000` | Maps host port `3000` to container port `3000`. |
+| `--cpus="0.5"` | Caps container CPU to 50% of 1 core. |
+| `--memory="128m" --memory-swap="128m"` | Hard 128 MiB RAM limit with swap disabled. |
+| `--pids-limit=64` | Prevents fork bombs by capping processes/threads. |
+| `--read-only` | Mounts the container root filesystem read-only. |
+| `--cap-drop=ALL` | Drops all Linux root capabilities. |
+| `--security-opt=no-new-privileges:true` | Blocks privilege escalation via `setuid`. |
+| `--restart unless-stopped` | Automatically restarts the container if it crashes. |
+
+### 3. Verify It Works
+
+```bash
+# Container status & health
+docker ps
+
+# Test endpoints
+curl http://localhost:3000/
+curl http://localhost:3000/health
+
+# Check live resource limits
+docker stats --no-stream dx-sample
+
+# Security check: writing to filesystem must fail
+docker exec dx-sample touch /tmp/test.txt
+# Expected: touch: /tmp/test.txt: Read-only file system
+```
+
+### 4. Test Crash & Auto-Recovery (Optional)
+
+Enable the controlled crash endpoint with `-e ENABLE_CRASH_TEST=true`:
+
+```bash
+docker rm -f dx-sample
+docker run -d \
+  --name dx-sample-recovery \
+  -p 3000:3000 \
+  --cpus="0.5" \
+  --memory="128m" \
+  --memory-swap="128m" \
+  --pids-limit=64 \
+  --read-only \
+  --cap-drop=ALL \
+  --security-opt=no-new-privileges:true \
+  --restart unless-stopped \
+  -e ENABLE_CRASH_TEST=true \
+  deployx-sample:v1
+
+docker inspect -f 'RestartCount={{.RestartCount}} Status={{.State.Status}}' dx-sample-recovery
+curl -X POST http://localhost:3000/crash
+sleep 3
+docker inspect -f 'RestartCount={{.RestartCount}} Status={{.State.Status}}' dx-sample-recovery
+curl http://localhost:3000/health
+```
+
+### 5. Clean Up
+
+```bash
+docker rm -f dx-sample dx-sample-recovery
+```
+
+---
+
+## Sprint 1 (`DX-001`) Verification Results
+
+| Check | Verified Output |
+| :--- | :--- |
+| Build & Healthcheck | `Up 12 seconds (healthy)` on `0.0.0.0:3000->3000/tcp` |
+| `/health` endpoint | `{"status":"ok","uptimeSeconds":53}` |
+| Memory cap (`docker stats`) | `65.61MiB / 128MiB` (`51.26%`) |
+| Read-only filesystem | `touch: /tmp/hacked.txt: Read-only file system` |
+| Auto-recovery | `RestartCount=0` → `POST /crash` → `RestartCount=1 Status=running` |
+
+---
+
+## Security Notes & MVP Limitations
+
+- The Docker socket (`/var/run/docker.sock`) is **never** mounted inside user application containers.
+- Standard Docker containers share the host Linux kernel and are **not** a complete security boundary against actively hostile code (production multi-tenant isolation requires stronger sandboxing such as gVisor or Firecracker microVMs).
+- Build containers and runtime containers will run on isolated networks in Sprints 2–3.
+- Secrets and `.env` files are never committed to Git.
+
+---
+
+## Repository Structure
+
+```text
+DeployX/
+├── PROJECT_FLOW.md          # Master sprint plan, $0 strategy & status tracker
+├── README.md                # Setup guide, architecture & verification evidence
+└── samples/
+    └── node-app/            # Sprint 1 sample Node.js app & hardened Dockerfile
+        ├── .dockerignore
+        ├── Dockerfile
+        ├── package.json
+        └── src/
+            └── server.js
+```

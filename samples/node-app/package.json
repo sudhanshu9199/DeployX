@@ -1,0 +1,13 @@
+{
+  "name": "deployx-sample-node-app",
+  "version": "1.0.0",
+  "description": "Minimal production-ready Node.js sample app for DeployX Sprint 1 (DX-001)",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
