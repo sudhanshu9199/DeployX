@@ -29,14 +29,14 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 - [x] **Step 1.0:** Inspect local environment & submit **Infrastructure Readiness Report**.
 - [x] **Step 1.1 (`DX-001.1`):** Enable CPU Virtualization (VT-x) in BIOS & install WSL2 (Ubuntu 24.04).
 - [x] **Step 1.2 (`DX-001.2`):** Install & configure Docker Engine + BuildKit (`docker run hello-world`).
-- [ ] **Step 1.3 (`DX-001.3`):** Practice Docker images, layers, containers, volumes, and networks.
-- [ ] **Step 1.4 (`DX-001.4`):** Create a minimal sample Node.js app (health endpoint `/health` + `/`).
-- [ ] **Step 1.5 (`DX-001.5`):** Write a production-ready multi-stage `Dockerfile` (non-root user, `.dockerignore`).
-- [ ] **Step 1.6 (`DX-001.6`):** Build & run the app inside a container.
-- [ ] **Step 1.7 (`DX-001.7`):** Configure port mapping (`-p 3000:3000`).
-- [ ] **Step 1.8 (`DX-001.8`):** Apply CPU (`--cpus`), memory (`--memory`), and security restrictions (`--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`).
-- [ ] **Step 1.9 (`DX-001.9`):** Test container failure & auto-recovery (`--restart`, `HEALTHCHECK`, killing process).
-- [ ] **Step 1.10 (`DX-001.10`):** Document architecture, commands, and `README.md` so any developer can clone & run it.
+- [x] **Step 1.3 (`DX-001.3`):** Practice Docker images, layers, containers, volumes, and networks.
+- [x] **Step 1.4 (`DX-001.4`):** Create a minimal sample Node.js app (health endpoint `/health` + `/`).
+- [x] **Step 1.5 (`DX-001.5`):** Write a production-ready multi-stage `Dockerfile` (non-root user, `.dockerignore`).
+- [x] **Step 1.6 (`DX-001.6`):** Build & run the app inside a container.
+- [x] **Step 1.7 (`DX-001.7`):** Configure port mapping (`-p 3000:3000`).
+- [x] **Step 1.8 (`DX-001.8`):** Apply CPU (`--cpus`), memory (`--memory`), and security restrictions (`--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`).
+- [x] **Step 1.9 (`DX-001.9`):** Test container failure & auto-recovery (`--restart`, `HEALTHCHECK`, killing process).
+- [x] **Step 1.10 (`DX-001.10`):** Document architecture, commands, and `README.md` so any developer can clone & run it.
 
 ### Sprint 2 — Build Engine (`DX-002`)
 - GitHub App setup + webhook receiver (HMAC SHA-256 verification).
@@ -79,8 +79,8 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ## 4. Current Status Tracker
 
-- **Active Sprint:** Sprint 1 (`DX-001`)
-- **Active Step:** Step 1.3 (`DX-001.3`) — Understand Docker images, layers, containers, volumes & networks (+ Git repo setup)
+- **Active Sprint:** Sprint 1 (`DX-001`) Complete → Ready for Sprint 2 (`DX-002`: Build Engine)
+- **Active Step:** Commit & push Sprint 1 (`feat/dx-001-infra-foundation`), open PR to `main`, and submit final `DX-001` report.
 - **Blockers Identified:**
   1. ~~Hardware Virtualization (`VirtualizationFirmwareEnabled`) is `False`~~ ✅ Resolved (WSL2 Ubuntu 24.04 running).
   2. ~~No WSL Linux distro installed yet~~ ✅ Resolved (`Ubuntu-24.04` on WSL2 with `systemd=true`).

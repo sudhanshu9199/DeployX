@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets (Rule 4: never commit secrets)
+.env
+.env.*
+*.pem
+*.key
+
+# Logs & runtime artifacts
+*.log
+npm-debug.log*
+dist/
+build/
+coverage/
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
