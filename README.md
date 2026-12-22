@@ -150,6 +150,41 @@ docker rm -f dx-sample dx-sample-recovery
 
 ---
 
+## Sprint 2 (`DX-002`) — Build Engine Verification Results
+
+| Test / Criterion | Verified Result |
+| :--- | :--- |
+| Valid signed GitHub push | `HTTP 202 queued` → BullMQ job enqueued |
+| Invalid webhook signature | `HTTP 401 INVALID_SIGNATURE` (`timingSafeEqual`) |
+| Duplicate delivery ID | `HTTP 200 duplicate` (idempotent `jobId`) |
+| Deleted branch push | `HTTP 200 ignored` (`deleted_branch`) |
+| Missing Dockerfile | Clean failure log + `UnrecoverableError` (no wasted retries) |
+| Build succeeds (BuildKit) | `deployx/sudhanshu9199/deployx:da77ee7` (`61.6MB` compressed) |
+| Two simultaneous pushes | Serialized at `concurrency=1`: Build A `11.1s` → Build B `4.76s` (`CACHED`, **57% faster**) |
+| Unit tests (`vitest run`) | `6/6 passed` (`7ms`) |
+
+### Run Build Engine Locally
+
+```bash
+# 1. Start Redis (inside Ubuntu WSL2)
+docker compose up -d redis
+
+# 2. Build & run tests (Node 22)
+cd services/build-engine
+npm install
+npm run build
+npm test
+
+# 3. Start API and Worker (in two Ubuntu WSL2 terminals)
+npm run start:api
+npm run start:worker
+
+# 4. Run end-to-end webhook verification
+node scripts/send-test-webhook.mjs
+```
+
+---
+
 ## Security Notes & MVP Limitations
 
 - The Docker socket (`/var/run/docker.sock`) is **never** mounted inside user application containers.

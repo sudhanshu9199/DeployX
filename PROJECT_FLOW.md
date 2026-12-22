@@ -38,10 +38,16 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 - [x] **Step 1.9 (`DX-001.9`):** Test container failure & auto-recovery (`--restart`, `HEALTHCHECK`, killing process).
 - [x] **Step 1.10 (`DX-001.10`):** Document architecture, commands, and `README.md` so any developer can clone & run it.
 
-### Sprint 2 — Build Engine (`DX-002`)
-- GitHub App setup + webhook receiver (HMAC SHA-256 verification).
-- Redis + BullMQ job queue (webhook enqueues build job, returns `202 Accepted` immediately).
-- Ephemeral build worker: clone repo in isolated temp dir, detect runtime/Dockerfile, build image via BuildKit, stream build logs.
+### Sprint 2 — Build Engine (`DX-002`)  ⬅️ **CURRENT SPRINT** (21 Dec – 28 Dec 2026)
+- [x] **Step 2.1 (`DX-002.1` — Dec 22):** Backend architecture and project scaffolding (`Node.js 22 + TypeScript + Express`, Zod env validation, centralized error handler, clean routes/services/workers/config separation).
+- [x] **Step 2.2 (`DX-002.2` — Dec 23):** Redis + BullMQ integration (`docker-compose.yml` for Redis, async build queue, `202 Accepted`, retry backoff, delivery-ID deduplication, `concurrency: 1` on 8 GB RAM).
+- [x] **Step 2.3 (`DX-002.3` — Dec 24):** GitHub App setup and webhook receiver (`POST /api/webhooks/github`, free `smee.io` / Cloudflare Tunnel for local delivery).
+- [x] **Step 2.4 (`DX-002.4` — Dec 25):** HMAC SHA-256 signature verification (`crypto.timingSafeEqual`), invalid signature → `401`, duplicate delivery ignored, deleted branch ignored.
+- [x] **Step 2.5 (`DX-002.5` — Dec 26):** Build worker and exact-commit repository cloning into isolated temp dir (`--no-checkout` + `git checkout <sha>` + cleanup in `finally`).
+- [x] **Step 2.6 (`DX-002.6` — Dec 27):** BuildKit integration, stdout/stderr log capture, build timeout, resource limits, image tagged `<repo>:<short-sha>`.
+- [x] **Step 2.7 (`DX-002.7` — Dec 28):** Integration tests (all 9 acceptance criteria via Vitest), end-to-end live GitHub push demo & final documentation.
+
+**Sprint 2 Acceptance Criteria:** Valid push → job queued | Invalid sig → `401` | Duplicate delivery → skipped | Deleted branch → ignored | Redis down → graceful error | Build succeeds → image created | Build fails → error status + logs | Build timeout → killed | Two simultaneous pushes → serialized safely (`concurrency: 1`).
 
 ### Sprint 3 — Deployment Engine (`DX-003`)
 - PostgreSQL + Prisma schema (`User`, `Project`, `Deployment`, `BuildLog`, `EnvVar`).
@@ -79,10 +85,13 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ## 4. Current Status Tracker
 
-- **Active Sprint:** Sprint 1 (`DX-001`) Complete → Ready for Sprint 2 (`DX-002`: Build Engine)
-- **Active Step:** Commit & push Sprint 1 (`feat/dx-001-infra-foundation`), open PR to `main`, and submit final `DX-001` report.
-- **Blockers Identified:**
-  1. ~~Hardware Virtualization (`VirtualizationFirmwareEnabled`) is `False`~~ ✅ Resolved (WSL2 Ubuntu 24.04 running).
+- **Active Sprint:** Sprint 2 (`DX-002`) Complete → Ready for Sprint 3 (`DX-003`: Deployment Engine)
+- **Active Step:** Commit & push `feat/dx-002-build-engine`, open PR to `main`, and submit final `DX-002` Daily Engineering Report.
+- **Completed Engineering Records:**
+  - **Sprint 1 (`DX-001`):** `https://github.com/sudhanshu9199/DeployX` | Branch: `feat/dx-001-infra-foundation` | Commit: `da77ee78d49dbbdccce814927214f02a832da33d` (`feat(dx-001): complete Sprint 1 infra foundation, hardened sample app, and docs`)
+  - **Initial Roadmap:** Commit: `583caec` (`chore(dx-001): initialize DeployX project flow and sprint plan`)
+- **Blockers / Constraints:**
+  1. ~~Hardware Virtualization (`VirtualizationFirmwareEnabled`) is `False`~~ ✅ Resolved.
   2. ~~No WSL Linux distro installed yet~~ ✅ Resolved (`Ubuntu-24.04` on WSL2 with `systemd=true`).
-  3. ~~Docker Engine is not installed yet inside Ubuntu 24.04~~ ✅ Resolved (`docker run --rm hello-world` succeeded).
-  4. Total RAM is 7.75 GB (WSL2 currently allocated 3.7 GiB) → Running lightweight **Docker Engine inside WSL2** (no Docker Desktop GUI).
+  3. ~~Docker Engine is not installed yet inside Ubuntu 24.04~~ ✅ Resolved (`docker 29.10.1`, `buildx v0.39.1`).
+  4. Total RAM is 7.75 GB → Keep BullMQ worker at **`concurrency: 1`** (one build at a time) + lightweight `redis:7-alpine` (`--maxmemory 64mb`).

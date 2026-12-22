@@ -1,0 +1,23 @@
+import { createApp } from "./app.js";
+import { env } from "./config/env.js";
+import { closeBuildQueue } from "./services/buildQueue.js";
+
+const app = createApp();
+
+const server = app.listen(env.PORT, () => {
+  console.log(
+    `[api] DeployX Build Engine API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`
+  );
+});
+
+function shutdown(signal: string) {
+  console.log(`[api] Received ${signal}, shutting down gracefully...`);
+  server.close(async () => {
+    await closeBuildQueue();
+    console.log("[api] HTTP server and queue connection closed.");
+    process.exit(0);
+  });
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
