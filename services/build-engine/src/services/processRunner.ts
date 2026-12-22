@@ -29,16 +29,31 @@ export function runCommand(
   const startedAt = Date.now();
 
   return new Promise((resolve, reject) => {
+    const isPosix = process.platform !== "win32";
     const child = spawn(command, args, {
       cwd,
       env: env ?? process.env,
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
+      // Own process group on POSIX so timeouts kill child + subprocesses together
+      detached: isPosix,
     });
 
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+
+    const killTree = (signal: NodeJS.Signals) => {
+      if (isPosix && child.pid) {
+        try {
+          process.kill(-child.pid, signal);
+          return;
+        } catch {
+          // Process group may already have exited
+        }
+      }
+      child.kill(signal);
+    };
 
     const append = (current: string, chunk: string) => {
       const next = current + chunk;
@@ -47,9 +62,9 @@ export function runCommand(
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
-      // Force kill if child ignores SIGTERM after 3 seconds
-      setTimeout(() => child.kill("SIGKILL"), 3000).unref();
+      killTree("SIGTERM");
+      // Force kill if child ignores SIGTERM after 2 seconds
+      setTimeout(() => killTree("SIGKILL"), 2000).unref();
     }, timeoutMs);
 
     child.stdout.on("data", (buf: Buffer) => {
