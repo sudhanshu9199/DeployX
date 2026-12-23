@@ -1,0 +1,146 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DeploymentStatus {
+  QUEUED
+  PREPARING
+  STARTING
+  HEALTHY
+  FAILED
+  STOPPED
+}
+
+enum LogStream {
+  STDOUT
+  STDERR
+  SYSTEM
+}
+
+enum WebhookStatus {
+  RECEIVED
+  QUEUED
+  IGNORED
+  DUPLICATE
+  FAILED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String?
+  githubUserId String?   @unique
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  projects Project[]
+}
+
+model Project {
+  id                 String   @id @default(cuid())
+  userId             String
+  name               String
+  repoFullName       String
+  cloneUrl           String
+  defaultBranch      String   @default("main")
+  contextPath        String   @default(".")
+  activeDeploymentId String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deployments      Deployment[] @relation("ProjectDeployments")
+  envVars          EnvVar[]
+
+  // Revision 1: Composite FK guarantees activeDeploymentId belongs to THIS project.
+  // SQL-level migration enforces: FOREIGN KEY (id, activeDeploymentId) REFERENCES "Deployment" ("projectId", id)
+  activeDeployment Deployment?  @relation("ActiveProjectDeployment", fields: [id, activeDeploymentId], references: [projectId, id], onDelete: Restrict)
+
+  @@unique([userId, name])
+  @@unique([id, activeDeploymentId])
+  @@index([userId])
+  @@index([repoFullName])
+}
+
+model Deployment {
+  id           String           @id @default(cuid())
+  projectId    String
+  commitSha    String
+  branch       String
+  imageTag     String?
+  containerId  String?
+  hostPort     Int?
+  status       DeploymentStatus @default(QUEUED)
+  errorMessage String?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  project       Project        @relation("ProjectDeployments", fields: [projectId], references: [id], onDelete: Cascade)
+  activeFor     Project?       @relation("ActiveProjectDeployment")
+  buildLogs     BuildLog[]
+  webhookEvents WebhookEvent[]
+
+  // Revision 1: Required target unique constraint for composite FK from Project
+  @@unique([projectId, id])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([status])
+}
+
+// Revision 2: Durable webhook idempotency & audit entity (captures ignored events too)
+model WebhookEvent {
+  id           String        @id @default(cuid())
+  provider     String        @default("github")
+  deliveryId   String
+  repositoryId String
+  eventType    String
+  status       WebhookStatus @default(RECEIVED)
+  deploymentId String?
+  receivedAt   DateTime      @default(now())
+  processedAt  DateTime?
+
+  deployment Deployment? @relation(fields: [deploymentId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, deliveryId])
+  @@index([repositoryId, receivedAt(sort: Desc)])
+  @@index([status])
+}
+
+// Revision 3: AES-256-GCM encrypted env vars with keyVersion for zero-downtime key rotation
+model EnvVar {
+  id             String   @id @default(cuid())
+  projectId      String
+  key            String
+  encryptedValue String
+  iv             String
+  authTag        String
+  keyVersion     Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
+}
+
+// Revision 4: Deterministic log ordering via (deploymentId, seq)
+model BuildLog {
+  id           String    @id @default(cuid())
+  deploymentId String
+  seq          Int
+  stream       LogStream @default(STDOUT)
+  message      String
+  createdAt    DateTime  @default(now())
+
+  deployment Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@unique([deploymentId, seq])
+  @@index([deploymentId, seq])
+}

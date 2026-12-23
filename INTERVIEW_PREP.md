@@ -1,0 +1,99 @@
+# DeployX — Job Interview Prep Sheet (Living Document)
+
+> Updated sprint-by-sprint as you build **DeployX (Project Alpha-001)**. Every answer below is based on **real engineering work and real bugs you actually solved** — not generic textbook lines.
+
+---
+
+## Sprint 1 (`DX-001`) — Linux, Docker & Container Security
+
+### Q1. What is the difference between a Docker image and a Docker container?
+- **Short answer:** An **image** is a read-only blueprint (stacked layers of OS + runtime + app code). A **container** is a live, isolated running process created from that image.
+- **DeployX proof:** We built one image (`deployx-sample:v1`) and ran multiple containers from it with different resource caps and restart policies.
+
+### Q2. Why did you use a multi-stage `node:22-alpine` Dockerfile?
+- **Answer:** Multi-stage builds separate build tools/steps from the minimal production runtime image. `alpine` cuts OS bloat and attack surface, resulting in a smaller image (`61.6 MB` compressed), faster pulls, and fewer CVEs.
+
+### Q3. Why run containers as a non-root user (`USER node`)?
+- **Answer:** By default, container processes run as UID `0` (`root`). If an attacker exploits a bug inside the app, running as non-root (`USER node`) drastically limits what they can modify or escalate inside the container and reduces container-escape blast radius.
+
+### Q4. How do you protect the host machine from buggy or malicious containers?
+- **Answer:** Using Linux **cgroups** and security flags:
+  - `--cpus="0.5"` (prevents CPU starvation / noisy neighbors)
+  - `--memory="128m" --memory-swap="128m"` (hard RAM cap, disables swap abuse)
+  - `--pids-limit=64` (blocks fork bombs)
+  - `--read-only` (immutable root filesystem — proved `touch /tmp/hacked.txt` fails with `Read-only file system`)
+  - `--cap-drop=ALL` & `--security-opt=no-new-privileges:true` (drops Linux root capabilities and blocks `setuid` escalation)
+  - **Never** mount `/var/run/docker.sock` inside user containers.
+
+### Q5. What is a `HEALTHCHECK` vs `--restart unless-stopped`?
+- **Answer:**
+  - `HEALTHCHECK` tells Docker whether the app inside the container is *actually ready to serve HTTP traffic* (not just whether the process is alive).
+  - `--restart unless-stopped` automatically restarts the container on crash or daemon reboot (we proved `RestartCount=0` → `POST /crash` → `RestartCount=1`, `/health` restored).
+
+### Q6. Why did you run Docker Engine natively inside WSL2 instead of Docker Desktop?
+- **Answer:** On an 8 GB RAM laptop, Docker Desktop GUI adds significant memory overhead. Running Docker Engine CE directly inside WSL2 Ubuntu 24.04 (`systemd=true`) used far less RAM and mirrored a real Linux VPS.
+
+### Q7. Tell me about a real Windows/WSL2 problem you hit and solved.
+- **Answer:** Running `git init` inside Ubuntu on `/mnt/f/...` failed with `chmod: Operation not permitted` because NTFS mounted without Linux metadata permissions. We kept Git operations native on Windows PowerShell while running Docker builds inside Linux `ext4` (`/tmp/deployx-builds`) — solving the error and gaining 5–10× faster I/O.
+
+---
+
+## Sprint 2 (`DX-002`) — Async Build Engine, Queues & Cryptography
+
+### Q8. Why not build the Docker image directly inside the Express webhook route?
+- **Answer:** GitHub expects webhook responses within ~10 seconds. Docker builds take seconds to minutes. Pushing a job to **Redis + BullMQ** lets Express return **`202 Accepted`** immediately while a separate Worker process builds asynchronously.
+
+### Q9. How do you verify GitHub webhooks securely?
+- **Answer:** Compute HMAC SHA-256 over the **exact raw request bytes** (`rawBody` captured inside `express.json({ verify })`), compare against `X-Hub-Signature-256` using **`crypto.timingSafeEqual`** (prevents timing side-channel attacks), and reject mismatches with **`HTTP 401`**.
+
+### Q10. Why capture `rawBody` instead of hashing `JSON.stringify(req.body)`?
+- **Answer:** Re-stringifying parsed JSON can change whitespace or key order, causing valid signatures to fail verification.
+
+### Q11. How do you prevent duplicate builds when GitHub retries a webhook?
+- **Answer:** We use **idempotency**:
+  - Short-term: BullMQ `jobId = X-GitHub-Delivery` + Redis TTL dedup key (`24h`).
+  - Durable (Sprint 3): PostgreSQL `UNIQUE` constraint on `Deployment.githubDeliveryId` so retries are blocked even after BullMQ evicts old completed/failed jobs.
+
+### Q12. Why clone with `git clone --no-checkout --filter=blob:none` and `git checkout --detach <sha>`?
+- **Answer:** Builds must be **reproducible** — if a developer pushes 2 commits quickly, checking out branch `HEAD` could build the wrong commit. Partial blobless clone (`--filter=blob:none`) is also faster and uses less disk than cloning full history.
+
+### Q13. How did you prevent shell command injection in your build worker?
+- **Answer:** We used `child_process.spawn(cmd, args, { shell: false })` everywhere with strict input validation (`https://` only, 40-char hex SHA regex, path-traversal guard on `contextPath`).
+
+### Q14. What is the difference between a transient error and `UnrecoverableError` in BullMQ?
+- **Answer:** Network blips are transient and should retry with exponential backoff. Missing `Dockerfile` or invalid URLs are permanent user errors — wrapping them in `UnrecoverableError` stops wasted retries immediately.
+
+### Q15. Tell me about the hardest debugging moment in Sprint 2.
+- **Answer (Two real bugs!):**
+  1. **Cross-OS `esbuild` binary mismatch:** `tsx watch` failed in Ubuntu because `node_modules` was installed on Windows (`@esbuild/win32-x64`). Fix: compile TypeScript (`tsc`) to pure JS and run `node dist/worker.js` — faster startup and lower RAM.
+  2. **Hidden Redis collision:** Windows already had **Memurai** listening on `127.0.0.1:6379`, so the Windows API and Ubuntu Worker talked to two completely different Redis servers! Fix: run API, Worker, and Docker Redis together inside WSL2.
+
+### Q16. What real performance metric did you measure with BuildKit caching?
+- **Answer:** Running two simultaneous builds serialized at `concurrency: 1`:
+  - Cold BuildKit build: **`11,086ms` (11.1s)**
+  - Second build (BuildKit layer cache `CACHED`): **`4,760ms` (4.76s — 57% faster!)**
+
+### Q17. Why isn't killing the `docker buildx` CLI process enough for hard isolation?
+- **Answer:** `docker buildx build` delegates work to the shared Docker daemon's BuildKit driver. Using POSIX process groups (`detached: true` + `process.kill(-pid)`) cleans up local subprocesses, while true per-build hard CPU/RAM caps and cancellation require a dedicated `docker-container` BuildKit builder (or gVisor/Firecracker microVMs in multi-tenant production).
+
+---
+
+## Sprint 3 (`DX-003`) — PostgreSQL, Prisma & Deployment Engine
+
+### Q18. Why PostgreSQL instead of MongoDB for a deployment platform?
+- **Answer:** DeployX data is strongly relational (`User → Project → Deployment → BuildLog`, `Project → EnvVar`) with strict invariants (e.g., `UNIQUE(githubDeliveryId)`, foreign keys, atomic transactions when promoting a new active deployment). PostgreSQL gives ACID guarantees, transactional state transitions, composite indexes, and prevents orphan/duplicate deployment records.
+
+### Q19. How do you ensure only one active deployment is live per project without race conditions?
+- **Answer:** Store `activeDeploymentId` (nullable FK referencing `Deployment.id`) directly on the `Project` table, and update it inside a PostgreSQL **transaction** only *after* the new container passes its health check.
+
+### Q20. How should you store environment variables safely in the database?
+- **Answer:** Never store plaintext secrets. Encrypt each value using **AES-256-GCM** (authenticated encryption) with a per-secret random IV (nonce) + auth tag stored alongside ciphertext, keyed by a master secret loaded from runtime env/KMS (never committed to Git).
+
+### Q21. How do you prevent Project A from accidentally referencing Project B's deployment as `activeDeploymentId`?
+- **Answer:** A plain FK to `Deployment.id` cannot stop cross-project references. Use a **composite foreign key**: `Project(id, activeDeploymentId) → Deployment(projectId, id)` backed by `UNIQUE(projectId, id)` on `Deployment`. PostgreSQL enforces the invariant at the database engine level, and updates run inside a transaction.
+
+### Q22. Why create a separate `WebhookEvent` table instead of putting `deliveryId` on `Deployment`?
+- **Answer:** Not every webhook creates a deployment (e.g., deleted branches or `ping` events). A dedicated `WebhookEvent` table with `UNIQUE(provider, deliveryId)` durably deduplicates and audits *every* incoming webhook — while Redis handles fast short-term retries.
+
+### Q23. Why include `keyVersion` on encrypted environment variables (`EnvVar`)?
+- **Answer:** For **zero-downtime key rotation**. When rotating the AES-256-GCM master key, `keyVersion` identifies which key encrypted each row so old secrets remain decryptable during background re-encryption.

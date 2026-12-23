@@ -185,6 +185,20 @@ node scripts/send-test-webhook.mjs
 
 ---
 
+## Sprint 3 (`DX-003`) — Deployment Engine Verification Results
+
+| Component / Criterion | Verified Result |
+| :--- | :--- |
+| PostgreSQL + Prisma migration | `20261222182158_init_deployx_schema` applied (`postgres:16-alpine`, `256m` cap) |
+| Cross-project active deployment | Composite FK `Project(id, activeDeploymentId) → Deployment(projectId, id)` |
+| Durable webhook idempotency | `WebhookEvent` with `UNIQUE(provider, deliveryId)` |
+| Secret encryption | AES-256-GCM with unique random 12-byte IV, `authTag`, and `keyVersion` |
+| Deterministic build logs | `BuildLog` with `UNIQUE(deploymentId, seq)` + `INDEX(deploymentId, seq)` |
+| Isolated runtime & log rotation | `LogDriver=json-file Config=map[max-file:3 max-size:10m] Networks=deployx-apps` |
+| Test suite (`vitest run`) | `15/15 passed` (`699ms`) |
+
+---
+
 ## Security Notes & MVP Limitations
 
 - The Docker socket (`/var/run/docker.sock`) is **never** mounted inside user application containers.

@@ -1,5 +1,6 @@
 import express from "express";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
+import { deploymentRouter } from "./routes/deployment.route.js";
 import { healthRouter } from "./routes/health.route.js";
 import { webhookRouter, type RawBodyRequest } from "./routes/webhook.route.js";
 
@@ -21,6 +22,7 @@ export function createApp() {
   // Routes
   app.use("/health", healthRouter);
   app.use("/api/webhooks", webhookRouter);
+  app.use("/api/deployments", deploymentRouter);
 
   // 404 + Centralized Error Handler (must be registered last)
   app.use(notFoundHandler);

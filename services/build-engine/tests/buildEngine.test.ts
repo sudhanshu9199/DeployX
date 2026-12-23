@@ -12,6 +12,8 @@ import {
   ZERO_SHA,
 } from "../src/services/githubWebhook.js";
 import { runCommand } from "../src/services/processRunner.js";
+import { buildHardenedRunArgs, RUNTIME_NETWORK } from "../src/services/containerRuntime.js";
+import { decryptSecret, encryptSecret } from "../src/services/secrets.js";
 import { createApp } from "../src/app.js";
 
 const SECRET = process.env.GITHUB_WEBHOOK_SECRET ?? "dev-secret-change-me";
@@ -208,5 +210,43 @@ describe("Finding 1 & 2: Process timeout & termination", () => {
 
     expect(result.timedOut).toBe(true);
     expect(result.stdout).not.toContain("should-not-finish");
+  });
+});
+
+describe("Sprint 3: AES-256-GCM secrets & hardened container args", () => {
+  const TEST_KEY = "a".repeat(64);
+
+  it("encrypts and decrypts secrets with unique random IV per call", () => {
+    const s1 = encryptSecret("super-secret-db-url", 2, TEST_KEY);
+    const s2 = encryptSecret("super-secret-db-url", 2, TEST_KEY);
+
+    expect(s1.iv).not.toBe(s2.iv);
+    expect(s1.keyVersion).toBe(2);
+    expect(s1.encryptedValue).not.toBe("super-secret-db-url");
+    expect(decryptSecret(s1, TEST_KEY)).toBe("super-secret-db-url");
+    expect(decryptSecret(s2, TEST_KEY)).toBe("super-secret-db-url");
+  });
+
+  it("rejects tampered ciphertext via GCM authTag", () => {
+    const s = encryptSecret("my-api-key", 1, TEST_KEY);
+    const tampered = { ...s, authTag: Buffer.alloc(16, 1).toString("base64") };
+    expect(() => decryptSecret(tampered, TEST_KEY)).toThrow();
+  });
+
+  it("generates hardened docker run args with log rotation and isolated network", () => {
+    const { args } = buildHardenedRunArgs({
+      deploymentId: "dep_1234567890",
+      projectId: "proj_abc",
+      imageTag: "deployx/sudhanshu9199/deployx:da77ee7",
+      hostPort: 3101,
+    });
+
+    expect(args).toContain(RUNTIME_NETWORK);
+    expect(args).toContain("--read-only");
+    expect(args).toContain("--cap-drop=ALL");
+    expect(args).toContain("--security-opt=no-new-privileges:true");
+    expect(args).toContain("max-size=10m");
+    expect(args).toContain("max-file=3");
+    expect(args.join(" ")).not.toContain("docker.sock");
   });
 });
