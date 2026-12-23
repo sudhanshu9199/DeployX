@@ -199,6 +199,18 @@ node scripts/send-test-webhook.mjs
 
 ---
 
+## Sprint 4 (`DX-004`) — Networking & HTTPS Verification Results
+
+| Check / Criterion | Verified Result |
+| :--- | :--- |
+| Traefik v3.6 reverse proxy | Started on `deployx-apps` (`96m` limit, `:ro` socket only on Traefik) |
+| HTTP → HTTPS redirect | `HTTP/1.1 308 Permanent Redirect → https://myapp.localhost/health` |
+| Dynamic HTTPS subdomain routing | `https://myapp.localhost/health` → `{"status":"ok","uptimeSeconds":408}` |
+| Subdomain rule-injection guard | Rejects invalid subdomains (`bad\` || PathPrefix(...)`, leading dashes) |
+| Test suite (`vitest run`) | `19/19 passed` (`461ms`) |
+
+---
+
 ## Security Notes & MVP Limitations
 
 - The Docker socket (`/var/run/docker.sock`) is **never** mounted inside user application containers.

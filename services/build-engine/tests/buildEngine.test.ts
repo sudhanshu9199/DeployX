@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import type { Server } from "node:http";
+import { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "../src/config/db.js";
 import { AppError } from "../src/middleware/errorHandler.js";
 import * as buildQueue from "../src/services/buildQueue.js";
 import { buildImageTag } from "../src/services/dockerBuilder.js";
@@ -12,7 +14,11 @@ import {
   ZERO_SHA,
 } from "../src/services/githubWebhook.js";
 import { runCommand } from "../src/services/processRunner.js";
-import { buildHardenedRunArgs, RUNTIME_NETWORK } from "../src/services/containerRuntime.js";
+import {
+  buildHardenedRunArgs,
+  buildTraefikLabels,
+  RUNTIME_NETWORK,
+} from "../src/services/containerRuntime.js";
 import { decryptSecret, encryptSecret } from "../src/services/secrets.js";
 import { createApp } from "../src/app.js";
 
@@ -94,6 +100,8 @@ describe("Finding 2: HTTP webhook integration scenarios", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(prisma.webhookEvent, "create").mockResolvedValue({ id: "wh_1" } as never);
+    vi.spyOn(prisma.webhookEvent, "update").mockResolvedValue({ id: "wh_1" } as never);
   });
 
   it("returns 202 Accepted on a valid signed push event", async () => {
@@ -197,6 +205,51 @@ describe("Finding 2: HTTP webhook integration scenarios", () => {
     expect(res.status).toBe(503);
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("QUEUE_UNAVAILABLE");
+  });
+
+  it("returns 200 duplicate when PostgreSQL enforces UNIQUE(provider, deliveryId) (DX-003-R2)", async () => {
+    vi.spyOn(prisma.webhookEvent, "create").mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "6.19.3",
+      })
+    );
+    const queueSpy = vi.spyOn(buildQueue, "enqueueBuildJob");
+
+    const raw = JSON.stringify(VALID_PUSH);
+    const res = await fetch(`${baseUrl}/api/webhooks/github`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-GitHub-Event": "push",
+        "X-GitHub-Delivery": "deliv-pg-dup",
+        "X-Hub-Signature-256": sign(raw),
+      },
+      body: raw,
+    });
+
+    expect(res.status).toBe(200);
+    expect(queueSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects unauthenticated requests to /api/deployments with 401 (DX-003-R3)", async () => {
+    const res = await fetch(`${baseUrl}/api/deployments`);
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("Sprint 4: Traefik v3 dynamic subdomain routing & health checks", () => {
+  it("emits valid Traefik v3 Host, TLS, and /health labels for a safe subdomain", () => {
+    const labels = buildTraefikLabels("dx-proj1", "myapp", 3000);
+    expect(labels).toContain("traefik.enable=true");
+    expect(labels).toContain("traefik.http.routers.dx-proj1.rule=Host(`myapp.localhost`)");
+    expect(labels).toContain("traefik.http.routers.dx-proj1.tls=true");
+    expect(labels).toContain("traefik.http.services.dx-proj1.loadbalancer.healthcheck.path=/health");
+  });
+
+  it("rejects invalid subdomains to prevent Traefik rule injection", () => {
+    expect(() => buildTraefikLabels("dx-proj1", "bad` || PathPrefix(`/`)", 3000)).toThrow();
+    expect(() => buildTraefikLabels("dx-proj1", "-starts-with-dash", 3000)).toThrow();
   });
 });
 

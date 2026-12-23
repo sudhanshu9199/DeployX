@@ -16,7 +16,7 @@ const envSchema = z.object({
   ENCRYPTION_MASTER_KEY: z
     .string()
     .regex(/^[0-9a-f]{64}$/i, "ENCRYPTION_MASTER_KEY must be 64 hex characters (32 bytes)")
-    .default("0".repeat(64)),
+    .optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -26,5 +26,17 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const env = parsed.data;
+// DX-003-R1: Never allow missing or all-zero default encryption keys outside isolated tests.
+const key = parsed.data.ENCRYPTION_MASTER_KEY;
+if (parsed.data.NODE_ENV !== "test" && (!key || /^0+$/.test(key))) {
+  console.error(
+    "[config] ENCRYPTION_MASTER_KEY must be set to a non-zero 64-char hex string outside test mode."
+  );
+  process.exit(1);
+}
+
+export const env = {
+  ...parsed.data,
+  ENCRYPTION_MASTER_KEY: key ?? "0".repeat(64),
+};
 export type Env = typeof env;

@@ -37,6 +37,43 @@ services:
       timeout: 3s
       retries: 5
 
+  traefik:
+    image: traefik:v3.6
+    container_name: deployx-traefik
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=deployx-apps"
+      - "--providers.file.filename=/etc/traefik/dynamic.yml"
+      - "--providers.file.watch=true"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entryPoint.scheme=https"
+      - "--entrypoints.websecure.address=:443"
+      # Production VPS (real domain): enable Let's Encrypt HTTP/TLS challenge below:
+      # - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}"
+      # - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      # - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # Read-only Docker socket ONLY on Traefik (NEVER mounted on user app containers)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - ./infra/traefik/certs:/etc/traefik/certs:ro
+    networks:
+      - deployx-apps
+    # 8 GB host safe limits
+    mem_limit: 96m
+    cpus: 0.25
+    restart: unless-stopped
+
+networks:
+  deployx-apps:
+    name: deployx-apps
+    driver: bridge
+
 volumes:
   redis_data:
   postgres_data:

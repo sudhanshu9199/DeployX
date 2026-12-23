@@ -97,3 +97,32 @@
 
 ### Q23. Why include `keyVersion` on encrypted environment variables (`EnvVar`)?
 - **Answer:** For **zero-downtime key rotation**. When rotating the AES-256-GCM master key, `keyVersion` identifies which key encrypted each row so old secrets remain decryptable during background re-encryption.
+
+---
+
+## Sprint 4 (`DX-004`) — Reverse Proxy, Traefik v3 & TLS
+
+### Q24. Why did Traefik v3.3 return `404 page not found` on Docker Engine 29.x even when labels were valid?
+- **Answer:** Checking `docker logs deployx-traefik` revealed `client version 1.24 is too old. Minimum supported API version is 1.40`. Traefik v3.3's bundled Go Docker SDK hardcoded API `1.24` (ignoring `DOCKER_API_VERSION=1.44`). Upgrading to **Traefik `v3.6`** restored dynamic Docker label discovery immediately.
+
+### Q25. Why use `*.localhost` self-signed/local TLS in dev instead of Let's Encrypt?
+- **Answer:** Let's Encrypt validates public DNS ownership and cannot issue public certificates for `localhost`. We use locally generated TLS certificates (`mkcert` / `openssl`, gitignored) in development and keep the Let's Encrypt ACME config ready for a real domain on a VPS.
+
+---
+
+## Sprint 4 (`DX-004`) — Traefik v3, Subdomains, TLS & Zero-Downtime Routing
+
+### Q24. Why give Traefik `/var/run/docker.sock:ro` if you refuse to give it to user containers?
+- **Answer:** Traefik is **trusted platform infrastructure** running with a read-only socket (`:ro`) and `exposedByDefault=false` solely to read container labels and dynamically route traffic. User containers run untrusted code, so giving *them* the Docker socket would allow full host takeover.
+
+### Q25. Why can't Let's Encrypt issue certificates for `*.localhost`?
+- **Answer:** Let's Encrypt validates public domain ownership (HTTP-01 / DNS-01 challenges). `*.localhost` is non-routable and local-only, so we use self-signed/local CA certs for dev (`infra/traefik/certs/`, gitignored) and enable Traefik's built-in ACME Let's Encrypt resolver only on a real VPS domain.
+
+### Q26. How did you prevent Traefik rule-injection attacks?
+- **Answer:** Before interpolating a user's subdomain into `Host(\`<subdomain>.localhost\`)`, we validate it strictly against `^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`, rejecting backticks, spaces, or `|| PathPrefix(...)` payloads.
+
+### Q27. Tell me about the real debugging issue you hit with Traefik v3 and Docker Engine 29.x.
+- **Answer:** `https://myapp.localhost/health` returned `404` even though the container was `healthy` and HTTP→HTTPS `308` redirect worked. Inspecting `docker logs deployx-traefik` revealed `client version 1.24 is too old. Minimum supported API version is 1.40`. Upgrading Traefik to **`v3.6`** (which negotiates the modern Docker Engine API) immediately fixed discovery and served `{"status":"ok"}` over HTTPS.
+
+### Q28. Why isn't database promotion alone enough for zero-downtime deployment?
+- **Answer:** The database flip only updates metadata. True zero-downtime requires: (1) start new container, (2) pass health check, (3) let Traefik route traffic to the healthy new backend, (4) drain/stop the old container *after* traffic has switched.

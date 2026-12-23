@@ -1,0 +1,12 @@
+# Traefik v3 dynamic TLS configuration for local development (*.localhost).
+# Note: Let's Encrypt cannot issue public certificates for localhost.
+# Generate local certs with mkcert or openssl into infra/traefik/certs/ (gitignored).
+tls:
+  certificates:
+    - certFile: /etc/traefik/certs/local-cert.pem
+      keyFile: /etc/traefik/certs/local-key.pem
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/certs/local-cert.pem
+        keyFile: /etc/traefik/certs/local-key.pem
