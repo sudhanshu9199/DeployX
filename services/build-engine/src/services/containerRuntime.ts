@@ -160,17 +160,21 @@ export async function stopAndRemoveContainer(containerId: string): Promise<void>
 /**
  * Atomically promotes a healthy deployment inside a PostgreSQL transaction.
  * Protected by composite FK: Project(id, activeDeploymentId) -> Deployment(projectId, id).
+ * Returns `previousContainerId` so the orchestrator can stop it after cutover.
  */
 export async function promoteHealthyDeployment(
   projectId: string,
   newDeploymentId: string,
   containerId: string,
   hostPort: number
-): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+): Promise<string | null> {
+  return prisma.$transaction(async (tx) => {
     const project = await tx.project.findUniqueOrThrow({
       where: { id: projectId },
-      select: { activeDeploymentId: true },
+      select: {
+        activeDeploymentId: true,
+        activeDeployment: { select: { containerId: true } },
+      },
     });
 
     await tx.deployment.update({
@@ -193,6 +197,58 @@ export async function promoteHealthyDeployment(
         where: { id: project.activeDeploymentId },
         data: { status: "STOPPED", finishedAt: new Date() },
       });
+      return project.activeDeployment?.containerId ?? null;
     }
+
+    return null;
   });
+}
+
+/**
+ * DX-003-R4: End-to-end deployment lifecycle orchestrator:
+ * start new container -> health check -> atomic promotion -> stop old container.
+ * On failure: marks deployment FAILED, removes the failed new container, leaves old container untouched.
+ */
+export async function deployImage(opts: StartContainerOptions): Promise<ContainerStartResult> {
+  let started: ContainerStartResult | null = null;
+
+  await prisma.deployment.update({
+    where: { id: opts.deploymentId },
+    data: { status: "STARTING", startedAt: new Date() },
+  });
+
+  try {
+    started = await startAppContainer(opts);
+    const healthy = await waitForContainerHealth(started.hostPort);
+
+    if (!healthy) {
+      throw new Error(`Container ${started.containerName} failed health check on port ${started.hostPort}`);
+    }
+
+    const previousContainerId = await promoteHealthyDeployment(
+      opts.projectId,
+      opts.deploymentId,
+      started.containerId,
+      started.hostPort
+    );
+
+    if (previousContainerId && previousContainerId !== started.containerId) {
+      await stopAndRemoveContainer(previousContainerId);
+    }
+
+    return started;
+  } catch (err) {
+    if (started?.containerId) {
+      await stopAndRemoveContainer(started.containerId).catch(() => {});
+    }
+    await prisma.deployment.update({
+      where: { id: opts.deploymentId },
+      data: {
+        status: "FAILED",
+        errorMessage: err instanceof Error ? err.message : "Deployment failed",
+        finishedAt: new Date(),
+      },
+    });
+    throw err;
+  }
 }

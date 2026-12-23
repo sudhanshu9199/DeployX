@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
+import { requireAuth, type AuthenticatedRequest } from "../middleware/requireAuth.js";
 
 const createDeploymentSchema = z.object({
   projectId: z.string().min(1),
@@ -12,11 +13,17 @@ const createDeploymentSchema = z.object({
 
 export const deploymentRouter = Router();
 
-deploymentRouter.get("/", async (req, res, next) => {
+// DX-003-R3: Require authentication and enforce project ownership on every deployment route.
+deploymentRouter.use(requireAuth);
+
+deploymentRouter.get("/", async (req: AuthenticatedRequest, res, next) => {
   try {
     const projectId = typeof req.query.projectId === "string" ? req.query.projectId : undefined;
     const deployments = await prisma.deployment.findMany({
-      where: projectId ? { projectId } : undefined,
+      where: {
+        ...(projectId ? { projectId } : {}),
+        project: { userId: req.userId },
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -27,10 +34,14 @@ deploymentRouter.get("/", async (req, res, next) => {
   }
 });
 
-deploymentRouter.get("/:id", async (req, res, next) => {
+deploymentRouter.get("/:id", async (req: AuthenticatedRequest, res, next) => {
   try {
-    const deployment = await prisma.deployment.findUnique({
-      where: { id: req.params.id },
+    const id = String(req.params.id);
+    const deployment = await prisma.deployment.findFirst({
+      where: {
+        id,
+        project: { userId: req.userId },
+      },
       include: {
         buildLogs: {
           orderBy: { seq: "asc" },
@@ -49,15 +60,15 @@ deploymentRouter.get("/:id", async (req, res, next) => {
   }
 });
 
-deploymentRouter.post("/", async (req, res, next) => {
+deploymentRouter.post("/", async (req: AuthenticatedRequest, res, next) => {
   try {
     const parsed = createDeploymentSchema.safeParse(req.body);
     if (!parsed.success) {
       throw new AppError("Invalid deployment request payload", 400, "INVALID_PAYLOAD");
     }
 
-    const project = await prisma.project.findUnique({
-      where: { id: parsed.data.projectId },
+    const project = await prisma.project.findFirst({
+      where: { id: parsed.data.projectId, userId: req.userId },
       select: { id: true },
     });
 

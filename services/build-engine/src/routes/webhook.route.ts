@@ -1,4 +1,6 @@
+import { Prisma } from "@prisma/client";
 import { Router, type Request } from "express";
+import { prisma } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { enqueueBuildJob } from "../services/buildQueue.js";
 import {
@@ -15,6 +17,8 @@ export interface RawBodyRequest extends Request {
 export const webhookRouter = Router();
 
 webhookRouter.post("/github", async (req: RawBodyRequest, res, next) => {
+  let webhookEventId: string | undefined;
+
   try {
     const signature = req.header("x-hub-signature-256");
     const event = req.header("x-github-event");
@@ -33,8 +37,44 @@ webhookRouter.post("/github", async (req: RawBodyRequest, res, next) => {
       );
     }
 
+    // DX-003-R2: Durable deduplication in PostgreSQL BEFORE enqueueing.
+    // Unique constraint (provider, deliveryId) safely stops concurrent duplicate deliveries.
+    const repositoryId =
+      typeof req.body?.repository?.full_name === "string"
+        ? req.body.repository.full_name
+        : "unknown";
+
+    try {
+      const record = await prisma.webhookEvent.create({
+        data: {
+          provider: "github",
+          deliveryId,
+          repositoryId,
+          eventType: event,
+          status: "RECEIVED",
+        },
+        select: { id: true },
+      });
+      webhookEventId = record.id;
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        res.status(200).json({
+          status: "duplicate",
+          message: "Webhook delivery already recorded",
+          jobId: deliveryId,
+          deliveryId,
+        });
+        return;
+      }
+      throw err;
+    }
+
     // 2. Ignore non-push events (e.g., GitHub ping)
     if (event !== "push") {
+      await prisma.webhookEvent.update({
+        where: { id: webhookEventId },
+        data: { status: "IGNORED", processedAt: new Date() },
+      });
       res.status(200).json({
         status: "ignored",
         reason: `unsupported_event:${event}`,
@@ -46,6 +86,10 @@ webhookRouter.post("/github", async (req: RawBodyRequest, res, next) => {
     // 3. Validate push payload shape strictly with Zod
     const parsed = githubPushPayloadSchema.safeParse(req.body);
     if (!parsed.success) {
+      await prisma.webhookEvent.update({
+        where: { id: webhookEventId },
+        data: { status: "FAILED", processedAt: new Date() },
+      });
       throw new AppError("Invalid GitHub push payload", 400, "INVALID_PAYLOAD");
     }
 
@@ -53,6 +97,10 @@ webhookRouter.post("/github", async (req: RawBodyRequest, res, next) => {
 
     // 4. Ignore deleted branches (no commit left to build)
     if (isDeletedBranchEvent(payload)) {
+      await prisma.webhookEvent.update({
+        where: { id: webhookEventId },
+        data: { status: "IGNORED", processedAt: new Date() },
+      });
       res.status(200).json({
         status: "ignored",
         reason: "deleted_branch",
@@ -71,6 +119,14 @@ webhookRouter.post("/github", async (req: RawBodyRequest, res, next) => {
       commitSha: payload.after,
       deliveryId,
       receivedAt: new Date().toISOString(),
+    });
+
+    await prisma.webhookEvent.update({
+      where: { id: webhookEventId },
+      data: {
+        status: duplicate ? "DUPLICATE" : "QUEUED",
+        processedAt: new Date(),
+      },
     });
 
     if (duplicate) {
@@ -93,6 +149,14 @@ webhookRouter.post("/github", async (req: RawBodyRequest, res, next) => {
       commitSha: payload.after,
     });
   } catch (err) {
+    if (webhookEventId && !(err instanceof AppError && err.code === "INVALID_PAYLOAD")) {
+      await prisma.webhookEvent
+        .update({
+          where: { id: webhookEventId },
+          data: { status: "FAILED", processedAt: new Date() },
+        })
+        .catch(() => {});
+    }
     next(err);
   }
 });
