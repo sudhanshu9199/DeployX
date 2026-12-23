@@ -37,11 +37,35 @@ services:
       timeout: 3s
       retries: 5
 
+  # DX-004-R1: Restricted Docker Socket Proxy so Traefik cannot send privileged POST/EXEC calls
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3
+    container_name: deployx-socket-proxy
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      SERVICES: 0
+      TASKS: 0
+      INFO: 1
+      POST: 0
+      BUILD: 0
+      EXEC: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - socket-proxy
+    mem_limit: 32m
+    cpus: 0.1
+    restart: unless-stopped
+
   traefik:
     image: traefik:v3.6
     container_name: deployx-traefik
+    depends_on:
+      - socket-proxy
     command:
       - "--providers.docker=true"
+      - "--providers.docker.endpoint=tcp://socket-proxy:2375"
       - "--providers.docker.exposedbydefault=false"
       - "--providers.docker.network=deployx-apps"
       - "--providers.file.filename=/etc/traefik/dynamic.yml"
@@ -58,12 +82,11 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      # Read-only Docker socket ONLY on Traefik (NEVER mounted on user app containers)
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./infra/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
       - ./infra/traefik/certs:/etc/traefik/certs:ro
     networks:
       - deployx-apps
+      - socket-proxy
     # 8 GB host safe limits
     mem_limit: 96m
     cpus: 0.25
@@ -73,6 +96,8 @@ networks:
   deployx-apps:
     name: deployx-apps
     driver: bridge
+  socket-proxy:
+    internal: true
 
 volumes:
   redis_data:

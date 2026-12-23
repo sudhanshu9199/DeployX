@@ -126,3 +126,22 @@
 
 ### Q28. Why isn't database promotion alone enough for zero-downtime deployment?
 - **Answer:** The database flip only updates metadata. True zero-downtime requires: (1) start new container, (2) pass health check, (3) let Traefik route traffic to the healthy new backend, (4) drain/stop the old container *after* traffic has switched.
+
+### Q29. Does mounting `/var/run/docker.sock:/var/run/docker.sock:ro` make Docker API calls read-only?
+- **Answer (Classic senior trap!):** **NO.** `:ro` only prevents modifying or deleting the socket *file* itself — a compromised container can still send privileged HTTP `POST` requests (e.g., create privileged containers or exec on the host). To truly restrict API calls, put a **`docker-socket-proxy`** (`POST=0`, `EXEC=0`, `CONTAINERS=1`, `NETWORKS=1`, `INFO=1`) on an `internal: true` network in front of Traefik.
+
+### Q30. How do you handle Socket.IO authentication and reconnects without losing logs?
+- **Answer:** Authenticate the WebSocket handshake in Socket.IO middleware using the user's session cookie/JWT, then verify project ownership before joining room `deployment:<id>`. On reconnect, the client sends `lastSeq` (from our deterministic `BuildLog.(deploymentId, seq)` index), and the server replays only missing rows where `seq > lastSeq` before resuming live events.
+
+---
+
+## Sprint 5 (`DX-005`) — Dashboard Security, WebSockets & Rollback
+
+### Q31. What race condition exists when replaying missed WebSocket logs, and how do you eliminate it?
+- **Answer:** If you query PostgreSQL (`seq > lastSeq`) *before* joining the Socket.IO room, a new log emitted between the query and `socket.join()` is permanently missed. **Fix:** (1) Authenticate, (2) verify ownership, (3) **`socket.join(room)` FIRST**, (4) query & replay `seq > lastSeq`, (5) deduplicate overlapping events client-side by `seq`.
+
+### Q32. Is `SameSite=Lax` on an HTTP-only cookie enough to prevent CSRF?
+- **Answer:** No — `SameSite=Lax` is defense-in-depth, not complete CSRF protection (e.g., browser edge cases, subdomain risks, or OAuth redirects). Combine HTTP-only cookies with an explicit **CSRF token**, **`Origin` header validation**, session expiration/invalidation, and strict OAuth **`state`** verification.
+
+### Q33. Why must the backend check Docker image existence before executing a rollback?
+- **Answer:** A PostgreSQL `Deployment` row storing `imageTag` does not guarantee the image wasn't pruned on the host. Verify with `docker image inspect <imageTag>` first, always create a **new immutable `Deployment` record** referencing the old image/commit, and fail clearly (or offer rebuild) if the image is gone.

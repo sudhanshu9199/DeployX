@@ -251,6 +251,14 @@ describe("Sprint 4: Traefik v3 dynamic subdomain routing & health checks", () =>
     expect(() => buildTraefikLabels("dx-proj1", "bad` || PathPrefix(`/`)", 3000)).toThrow();
     expect(() => buildTraefikLabels("dx-proj1", "-starts-with-dash", 3000)).toThrow();
   });
+
+  it("validates baseDomain allowlist and supports custom/null healthPath (DX-004-R2 & R3)", () => {
+    expect(() => buildTraefikLabels("dx-proj1", "myapp", 3000, "evil.example.com")).toThrow();
+    const custom = buildTraefikLabels("dx-proj1", "myapp", 3000, "localhost", "/api/ready");
+    expect(custom).toContain("traefik.http.services.dx-proj1.loadbalancer.healthcheck.path=/api/ready");
+    const tcpFallback = buildTraefikLabels("dx-proj1", "myapp", 3000, "localhost", null);
+    expect(tcpFallback.join(" ")).not.toContain("healthcheck.path");
+  });
 });
 
 describe("Finding 1 & 2: Process timeout & termination", () => {
