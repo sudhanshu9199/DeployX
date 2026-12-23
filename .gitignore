@@ -19,3 +19,7 @@ coverage/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local TLS private keys & certificates (never commit)
+infra/traefik/certs/*.pem
+infra/traefik/certs/*.key

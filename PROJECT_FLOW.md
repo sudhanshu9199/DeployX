@@ -58,10 +58,13 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 - [x] **Step 3.6 (`DX-003.6` — Jan 1):** Health checks & deployment lifecycle (`QUEUED → PREPARING → STARTING → HEALTHY | FAILED | STOPPED`).
 - [x] **Step 3.7 (`DX-003.7` — Jan 2):** Integration testing, host-kernel isolation documentation & final sign-off.
 
-### Sprint 4 — Networking & HTTPS (`DX-004`)
-- Traefik v3 reverse proxy reading Docker labels dynamically.
-- Subdomain routing (`<app>.deployx.localhost` locally, `<app>.yourdomain` in prod) + Let's Encrypt TLS config.
-- Zero-downtime cutover: health check passes on new container before Traefik routes traffic and old container stops.
+### Sprint 4 — Networking & HTTPS (`DX-004`)  ⬅️ **CURRENT SPRINT** (23 Dec – 30 Dec 2026)
+- [x] **Step 4.1 (`DX-004.1` — Dec 24):** Fix four Sprint 3 review findings (`DX-003-R1` – `DX-003-R4`).
+- [x] **Step 4.2 (`DX-004.2` — Dec 25):** Add Traefik v3 to `docker-compose.yml` (`exposedByDefault=false`, `deployx-apps` network, read-only socket).
+- [x] **Step 4.3 (`DX-004.3` — Dec 26):** Dynamic subdomain routing labels (`Host('<app>.localhost')`, strict subdomain injection guard).
+- [x] **Step 4.4 (`DX-004.4` — Dec 27):** Generate local dev TLS certificates (`infra/traefik/certs/`, gitignored) & verify HTTPS.
+- [x] **Step 4.5 (`DX-004.5` — Dec 29):** Health-aware traffic switching labels (`loadbalancer.healthcheck.path=/health`).
+- [x] **Step 4.6 (`DX-004.6` — Dec 30):** Integration tests & live `https://myapp.localhost` verification.
 
 ### Sprint 5 — Production Features (`DX-005`)
 - React + Vite + TypeScript + Tailwind + shadcn/ui dashboard (ONLY built after engine works!).
@@ -89,8 +92,8 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ## 4. Current Status Tracker
 
-- **Active Sprint:** Sprint 3 (`DX-003`) Complete → Ready for Sprint 4 (`DX-004`: Networking & HTTPS with Traefik v3)
-- **Active Step:** Commit & push `feat/dx-003-deployment-engine`, open PR to `main`, and submit final `DX-003` Daily Engineering Report.
+- **Active Sprint:** Sprint 4 (`DX-004`) Complete → Ready for Sprint 5 (`DX-005`: Dashboard, Real-Time Logs & Rollback)
+- **Active Step:** Commit & push `feat/dx-004-networking-https`, open PR to `main`, and start Sprint 5 (`DX-005`).
 - **Interview Prep Sheet:** [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) (updated every sprint)
 - **Completed Engineering Records:**
   - **Sprint 1 (`DX-001`):** `https://github.com/sudhanshu9199/DeployX` | Branch: `feat/dx-001-infra-foundation` | Commit: `da77ee78d49dbbdccce814927214f02a832da33d` (`feat(dx-001): complete Sprint 1 infra foundation, hardened sample app, and docs`)

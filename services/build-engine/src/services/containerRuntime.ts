@@ -9,10 +9,49 @@ export interface StartContainerOptions {
   imageTag: string;
   hostPort: number;
   containerPort?: number;
+  /** Optional subdomain for Traefik v3 routing (e.g. "myapp" -> myapp.localhost). */
+  subdomain?: string;
+  /** Domain suffix for routing (defaults to "localhost" for local dev). */
+  baseDomain?: string;
   cpus?: string;
   memory?: string;
   pidsLimit?: number;
   envVars?: Record<string, string>;
+}
+
+const SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export function buildTraefikLabels(
+  routerName: string,
+  subdomain: string,
+  containerPort: number,
+  baseDomain = "localhost"
+): string[] {
+  const normalized = subdomain.toLowerCase().trim();
+  if (!SUBDOMAIN_REGEX.test(normalized)) {
+    throw new Error(`Rejected invalid subdomain: ${subdomain}`);
+  }
+  const serviceKey = routerName.replace(/[^a-zA-Z0-9_-]/g, "");
+  return [
+    "--label",
+    "traefik.enable=true",
+    "--label",
+    `traefik.docker.network=${RUNTIME_NETWORK}`,
+    "--label",
+    `traefik.http.routers.${serviceKey}.rule=Host(\`${normalized}.${baseDomain}\`)`,
+    "--label",
+    `traefik.http.routers.${serviceKey}.entrypoints=websecure`,
+    "--label",
+    `traefik.http.routers.${serviceKey}.tls=true`,
+    "--label",
+    `traefik.http.services.${serviceKey}.loadbalancer.server.port=${containerPort}`,
+    "--label",
+    `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.path=/health`,
+    "--label",
+    `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.interval=5s`,
+    "--label",
+    `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.timeout=2s`,
+  ];
 }
 
 export interface ContainerStartResult {
@@ -95,6 +134,18 @@ export function buildHardenedRunArgs(opts: StartContainerOptions): {
     "--label",
     `deployx.deploymentId=${opts.deploymentId}`,
   ];
+
+  // DX-004.3 & DX-004.5: Dynamic Traefik v3 routing + health-aware load balancing
+  if (opts.subdomain) {
+    args.push(
+      ...buildTraefikLabels(
+        `dx-${opts.projectId}`,
+        opts.subdomain,
+        containerPort,
+        opts.baseDomain
+      )
+    );
+  }
 
   // Inject decrypted secrets strictly at runtime (never log args after this loop!)
   if (opts.envVars) {

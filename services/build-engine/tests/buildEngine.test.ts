@@ -14,7 +14,11 @@ import {
   ZERO_SHA,
 } from "../src/services/githubWebhook.js";
 import { runCommand } from "../src/services/processRunner.js";
-import { buildHardenedRunArgs, RUNTIME_NETWORK } from "../src/services/containerRuntime.js";
+import {
+  buildHardenedRunArgs,
+  buildTraefikLabels,
+  RUNTIME_NETWORK,
+} from "../src/services/containerRuntime.js";
 import { decryptSecret, encryptSecret } from "../src/services/secrets.js";
 import { createApp } from "../src/app.js";
 
@@ -231,6 +235,21 @@ describe("Finding 2: HTTP webhook integration scenarios", () => {
   it("rejects unauthenticated requests to /api/deployments with 401 (DX-003-R3)", async () => {
     const res = await fetch(`${baseUrl}/api/deployments`);
     expect(res.status).toBe(401);
+  });
+});
+
+describe("Sprint 4: Traefik v3 dynamic subdomain routing & health checks", () => {
+  it("emits valid Traefik v3 Host, TLS, and /health labels for a safe subdomain", () => {
+    const labels = buildTraefikLabels("dx-proj1", "myapp", 3000);
+    expect(labels).toContain("traefik.enable=true");
+    expect(labels).toContain("traefik.http.routers.dx-proj1.rule=Host(`myapp.localhost`)");
+    expect(labels).toContain("traefik.http.routers.dx-proj1.tls=true");
+    expect(labels).toContain("traefik.http.services.dx-proj1.loadbalancer.healthcheck.path=/health");
+  });
+
+  it("rejects invalid subdomains to prevent Traefik rule injection", () => {
+    expect(() => buildTraefikLabels("dx-proj1", "bad` || PathPrefix(`/`)", 3000)).toThrow();
+    expect(() => buildTraefikLabels("dx-proj1", "-starts-with-dash", 3000)).toThrow();
   });
 });
 
