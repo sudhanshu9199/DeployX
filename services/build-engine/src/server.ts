@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { disconnectDb } from "./config/db.js";
 import { env } from "./config/env.js";
 import { closeBuildQueue } from "./services/buildQueue.js";
 
@@ -14,7 +15,8 @@ function shutdown(signal: string) {
   console.log(`[api] Received ${signal}, shutting down gracefully...`);
   server.close(async () => {
     await closeBuildQueue();
-    console.log("[api] HTTP server and queue connection closed.");
+    await disconnectDb();
+    console.log("[api] HTTP server, queue, and database connections closed.");
     process.exit(0);
   });
 }

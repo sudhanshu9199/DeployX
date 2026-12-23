@@ -9,6 +9,14 @@ const envSchema = z.object({
   BUILD_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
   BUILD_TIMEOUT_MS: z.coerce.number().int().min(5000).max(900000).default(300000),
   BUILD_TEMP_DIR: z.string().min(1).default("/tmp/deployx-builds"),
+  DATABASE_URL: z
+    .string()
+    .url()
+    .default("postgresql://deployx:deployx_local_dev@127.0.0.1:5432/deployx?schema=public"),
+  ENCRYPTION_MASTER_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/i, "ENCRYPTION_MASTER_KEY must be 64 hex characters (32 bytes)")
+    .default("0".repeat(64)),
 });
 
 const parsed = envSchema.safeParse(process.env);

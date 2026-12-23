@@ -49,10 +49,14 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 **Sprint 2 Acceptance Criteria:** Valid push → job queued | Invalid sig → `401` | Duplicate delivery → skipped | Deleted branch → ignored | Redis down → graceful error | Build succeeds → image created | Build fails → error status + logs | Build timeout → killed | Two simultaneous pushes → serialized safely (`concurrency: 1`).
 
-### Sprint 3 — Deployment Engine (`DX-003`)
-- PostgreSQL + Prisma schema (`User`, `Project`, `Deployment`, `BuildLog`, `EnvVar`).
-- Container runtime manager: start app container with strict CPU/RAM/network limits, **no Docker socket mounted inside user containers**.
-- Separate build network vs. app runtime network.
+### Sprint 3 — Deployment Engine (`DX-003`)  ⬅️ **CURRENT SPRINT** (23 Dec 2026 – 2 Jan 2027)
+- [x] **Step 3.1 (`DX-003.1` — Dec 24):** PostgreSQL integration + database architecture proposal approved with 4 revisions.
+- [x] **Step 3.2 (`DX-003.2` — Dec 25):** Prisma schema (`User`, `Project`, `Deployment`, `WebhookEvent`, `BuildLog`, `EnvVar`, composite FK, keyVersion, `seq`) and migrations.
+- [x] **Step 3.3 (`DX-003.3` — Dec 26):** Deployment API (`POST /api/deployments`, status queries, validation).
+- [x] **Step 3.4 (`DX-003.4` — Dec 28):** Container runtime manager (create, start, stop, inspect containers).
+- [x] **Step 3.5 (`DX-003.5` — Dec 30):** Runtime security & isolated Docker networks (build vs. app runtime network, no Docker socket in user containers).
+- [x] **Step 3.6 (`DX-003.6` — Jan 1):** Health checks & deployment lifecycle (`QUEUED → PREPARING → STARTING → HEALTHY | FAILED | STOPPED`).
+- [x] **Step 3.7 (`DX-003.7` — Jan 2):** Integration testing, host-kernel isolation documentation & final sign-off.
 
 ### Sprint 4 — Networking & HTTPS (`DX-004`)
 - Traefik v3 reverse proxy reading Docker labels dynamically.
@@ -85,8 +89,9 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ## 4. Current Status Tracker
 
-- **Active Sprint:** Sprint 2 (`DX-002`) Complete → Ready for Sprint 3 (`DX-003`: Deployment Engine)
-- **Active Step:** Commit & push `feat/dx-002-build-engine`, open PR to `main`, and submit final `DX-002` Daily Engineering Report.
+- **Active Sprint:** Sprint 3 (`DX-003`) Complete → Ready for Sprint 4 (`DX-004`: Networking & HTTPS with Traefik v3)
+- **Active Step:** Commit & push `feat/dx-003-deployment-engine`, open PR to `main`, and submit final `DX-003` Daily Engineering Report.
+- **Interview Prep Sheet:** [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) (updated every sprint)
 - **Completed Engineering Records:**
   - **Sprint 1 (`DX-001`):** `https://github.com/sudhanshu9199/DeployX` | Branch: `feat/dx-001-infra-foundation` | Commit: `da77ee78d49dbbdccce814927214f02a832da33d` (`feat(dx-001): complete Sprint 1 infra foundation, hardened sample app, and docs`)
   - **Initial Roadmap:** Commit: `583caec` (`chore(dx-001): initialize DeployX project flow and sprint plan`)

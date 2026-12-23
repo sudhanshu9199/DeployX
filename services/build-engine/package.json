@@ -14,9 +14,13 @@
     "start:api": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:status": "prisma migrate status"
   },
   "dependencies": {
+    "@prisma/client": "^6.6.0",
     "bullmq": "^5.45.2",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
@@ -26,6 +30,7 @@
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.0",
+    "prisma": "^6.6.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.7"
