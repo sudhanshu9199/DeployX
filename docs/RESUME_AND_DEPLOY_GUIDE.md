@@ -39,3 +39,23 @@ Best for a **permanent resume link** that stays online even when your laptop is 
    - Clone `DeployX`, create `.env` with strong `ENCRYPTION_MASTER_KEY`, `SESSION_SECRET`, `ALLOWED_ORIGINS=https://<your-pages-url>`, and `ACME_EMAIL`.
    - Uncomment the **Let's Encrypt ACME** lines in `docker-compose.yml` to get automatic public HTTPS certificates!
    - Point a free subdomain (e.g., DuckDNS or GitHub Student Pack domain) at the VM's IP and run `docker compose up -d`.
+
+---
+
+## 3. Ready-to-Post LinkedIn Announcement (`DX-007.6`)
+
+> 🚀 I just finished building **DeployX** — my own self-hosted PaaS (mini Vercel/Render) that turns a GitHub push into a live HTTPS container!
+>
+> Instead of stopping at a CRUD portfolio app, I went deep into **backend & DevOps infrastructure** on a **₹0 / $0 budget**:
+>
+> ✅ **Async Build Engine:** Express 5 + Redis/BullMQ (`concurrency: 1`) + BuildKit caching (**57% faster** repeat builds: `11.1s → 4.76s`)  
+> ✅ **Defense-in-Depth Security:** Raw-body HMAC SHA-256 webhooks (`timingSafeEqual`), durable PostgreSQL `WebhookEvent` deduplication, AES-256-GCM secrets with `keyVersion` rotation, HTTP-only cookie + CSRF protection, and a read-only **Docker Socket Proxy** (`POST=0`, `EXEC=0`) in front of **Traefik v3.6**  
+> ✅ **Zero-Downtime Cutover:** Verified live blue-green container switching (`100%` HTTP 200 availability, `0` failed requests)  
+> ✅ **Control Plane UI:** React 19 + TypeScript + Tailwind v4 + shadcn/ui (`115.5 kB` gzip) with live sequence-ordered **Socket.IO** logs (join-before-query `seq > lastSeq` backfill eliminating reconnect race conditions) and image-verified immutable rollbacks
+>
+> 🔗 GitHub: https://github.com/sudhanshu9199/DeployX  
+> 🌐 Live Demo: *(paste your Option B URL once deployed)*
+>
+> Open to **Junior SDE / Backend / Platform Engineering** opportunities! Would love feedback from the community.
+>
+> #SoftwareEngineering #DevOps #Docker #TypeScript #React #PostgreSQL #Redis #BuildInPublic

@@ -97,8 +97,16 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ## 4. Current Status Tracker
 
-- **Active Sprint:** ALL 6 SPRINTS (`DX-001` – `DX-006`) COMPLETE 🎉
-- **Active Step:** Commit final Sprint 6 docs, merge to `main`, and publish \$0 live link via Cloudflare Tunnel or Vercel + Oracle Cloud Always Free.
+### DX-007 — Public Launch & Career Packaging (Option B: Always-On \$0 Free Forever)  ⬅️ **CURRENT**
+- [x] **`DX-007.1`:** Fixed stale Sprint 1 architecture wording in `README.md`.
+- [x] **`DX-007.2`:** Strengthened blue-green cutover proof (`verify-zero-downtime.sh` checks real `OLD_HITS` → `NEW_HITS` via `containerHostname`).
+- [ ] **`DX-007.3`:** Publish Option B always-on \$0 HTTPS demo (Frontend: **Vercel / Cloudflare Pages** + Backend/Docker/Traefik: **Oracle Cloud Always Free**).
+- [ ] **`DX-007.4`:** Verify login, dashboard, and live logs from an external browser.
+- [x] **`DX-007.5`:** Finalized ATS resume entry ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
+- [x] **`DX-007.6`:** Drafted ready-to-post LinkedIn announcement ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
+
+- **Active Sprint:** `DX-007` — Public Launch (Option B: Always-On \$0 Hosting)
+- **Active Step:** `DX-007.3` & `DX-007.4` — Deploy `apps/web` to Vercel/Cloudflare Pages & backend to Oracle Cloud Always Free (instructions ready).
 - **Hardening Completed:** `DX-004-R1` (`socket-proxy`), `DX-004-R2` (configurable `healthPath`), `DX-004-R3` (`ALLOWED_BASE_DOMAINS`). Pending live QA: `DX-004-R4` (continuous-request zero-downtime cutover test).
 - **Interview Prep Sheet:** [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) (updated every sprint)
 - **Completed Engineering Records:**
