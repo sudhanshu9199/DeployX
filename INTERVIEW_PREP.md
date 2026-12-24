@@ -126,3 +126,31 @@
 
 ### Q28. Why isn't database promotion alone enough for zero-downtime deployment?
 - **Answer:** The database flip only updates metadata. True zero-downtime requires: (1) start new container, (2) pass health check, (3) let Traefik route traffic to the healthy new backend, (4) drain/stop the old container *after* traffic has switched.
+
+### Q29. Does mounting `/var/run/docker.sock:/var/run/docker.sock:ro` make Docker API calls read-only?
+- **Answer (Classic senior trap!):** **NO.** `:ro` only prevents modifying or deleting the socket *file* itself — a compromised container can still send privileged HTTP `POST` requests (e.g., create privileged containers or exec on the host). To truly restrict API calls, put a **`docker-socket-proxy`** (`POST=0`, `EXEC=0`, `CONTAINERS=1`, `NETWORKS=1`, `INFO=1`) on an `internal: true` network in front of Traefik.
+
+### Q30. How do you handle Socket.IO authentication and reconnects without losing logs?
+- **Answer:** Authenticate the WebSocket handshake in Socket.IO middleware using the user's session cookie/JWT, then verify project ownership before joining room `deployment:<id>`. On reconnect, the client sends `lastSeq` (from our deterministic `BuildLog.(deploymentId, seq)` index), and the server replays only missing rows where `seq > lastSeq` before resuming live events.
+
+---
+
+## Sprint 5 (`DX-005`) — Dashboard Security, WebSockets & Rollback
+
+### Q31. What race condition exists when replaying missed WebSocket logs, and how do you eliminate it?
+- **Answer:** If you query PostgreSQL (`seq > lastSeq`) *before* joining the Socket.IO room, a new log emitted between the query and `socket.join()` is permanently missed. **Fix:** (1) Authenticate, (2) verify ownership, (3) **`socket.join(room)` FIRST**, (4) query & replay `seq > lastSeq`, (5) deduplicate overlapping events client-side by `seq`.
+
+### Q32. Is `SameSite=Lax` on an HTTP-only cookie enough to prevent CSRF?
+- **Answer:** No — `SameSite=Lax` is defense-in-depth, not complete CSRF protection (e.g., browser edge cases, subdomain risks, or OAuth redirects). Combine HTTP-only cookies with an explicit **CSRF token**, **`Origin` header validation**, session expiration/invalidation, and strict OAuth **`state`** verification.
+
+### Q33. Why must the backend check Docker image existence before executing a rollback?
+- **Answer:** A PostgreSQL `Deployment` row storing `imageTag` does not guarantee the image wasn't pruned on the host. Verify with `docker image inspect <imageTag>` first, always create a **new immutable `Deployment` record** referencing the old image/commit, and fail clearly (or offer rebuild) if the image is gone.
+
+### Q34. Why did Prisma throw `could not locate the Query Engine for runtime "debian-openssl-3.0.x"` in WSL2?
+- **Answer:** Prisma Client was generated on **Windows** (`native` = `windows`), so the Linux query engine binary wasn't downloaded. Adding `binaryTargets = ["native", "debian-openssl-3.0.x"]` in `schema.prisma` and re-running `npx prisma generate` bundles both binaries so tests run on Windows while the API runs inside Linux WSL2 / Docker.
+
+### Q34. Why did Vite proxy return `ECONNREFUSED 127.0.0.1:4000` even though the API was running in WSL2?
+- **Answer:** WSL2 forwarded the Node wildcard `*:4000` socket on Windows **IPv6 (`::1:4000`)**, not IPv4 (`127.0.0.1:4000`). Targeting `http://localhost:4000` in Vite's proxy allowed dual-stack resolution and immediately connected `/api` and `/socket.io`.
+
+### Q35. Tell me about a real React 19 StrictMode bug you caught in your live log viewer.
+- **Answer:** PostgreSQL had all 52 sequential `BuildLog` rows (`1..52`), yet the browser skipped lines (`2, 5, 8, 11...`). Root cause: we mutated `seenSeqRef.current.add(seq)` *inside* `setLogs(prev => ...)`. React 19 StrictMode invokes updater functions twice, so the second call saw lines added during the first call and filtered them out. **Fix:** make the updater pure (`new Set(prev.map(l => l.seq))`) with zero ref mutations inside it.

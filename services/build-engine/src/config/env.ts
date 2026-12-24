@@ -17,6 +17,10 @@ const envSchema = z.object({
     .string()
     .regex(/^[0-9a-f]{64}$/i, "ENCRYPTION_MASTER_KEY must be 64 hex characters (32 bytes)")
     .optional(),
+  SESSION_SECRET: z.string().min(32).optional(),
+  ALLOWED_ORIGINS: z
+    .string()
+    .default("http://localhost:5173,http://127.0.0.1:5173"),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -35,8 +39,18 @@ if (parsed.data.NODE_ENV !== "test" && (!key || /^0+$/.test(key))) {
   process.exit(1);
 }
 
+// DX-005.1-R1: Require explicit strong session signing secret outside test mode.
+const sessionSecret = parsed.data.SESSION_SECRET;
+if (parsed.data.NODE_ENV !== "test" && (!sessionSecret || sessionSecret.length < 32)) {
+  console.error(
+    "[config] SESSION_SECRET must be set to at least 32 characters outside test mode."
+  );
+  process.exit(1);
+}
+
 export const env = {
   ...parsed.data,
   ENCRYPTION_MASTER_KEY: key ?? "0".repeat(64),
+  SESSION_SECRET: sessionSecret ?? "test-only-session-secret-not-for-production-000",
 };
 export type Env = typeof env;

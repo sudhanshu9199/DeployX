@@ -56,7 +56,8 @@ async function resolveBuildContext(
  */
 export async function executeBuild(
   jobId: string,
-  payload: BuildJobPayload
+  payload: BuildJobPayload,
+  onLog?: (stream: "STDOUT" | "STDERR" | "SYSTEM", message: string) => void
 ): Promise<BuildJobResult> {
   const startedAt = Date.now();
   assertSafeCloneInputs(payload.cloneUrl, payload.commitSha);
@@ -66,10 +67,14 @@ export async function executeBuild(
   const repoDir = path.join(workspaceDir, "repo");
   const imageTag = buildImageTag(payload.repository, payload.commitSha);
 
-  const log = (phase: string, msg: string) => {
+  const log = (phase: string, msg: string, stream: "STDOUT" | "STDERR" | "SYSTEM" = "SYSTEM") => {
     const trimmed = msg.trim();
-    if (trimmed) {
-      console.log(`[build:${jobId}] [${phase}] ${trimmed}`);
+    if (!trimmed) return;
+    console.log(`[build:${jobId}] [${phase}] ${trimmed}`);
+    if (onLog) {
+      for (const line of trimmed.split(/\r?\n/)) {
+        if (line.trim()) onLog(stream, `[${phase}] ${line}`);
+      }
     }
   };
 
@@ -84,7 +89,7 @@ export async function executeBuild(
       ["clone", "--no-checkout", "--filter=blob:none", payload.cloneUrl, repoDir],
       {
         timeoutMs: Math.min(env.BUILD_TIMEOUT_MS, 120_000),
-        onLog: (_s, chunk) => log("git", chunk),
+        onLog: (s, chunk) => log("git", chunk, s === "stderr" ? "STDERR" : "STDOUT"),
       }
     );
 
@@ -133,7 +138,7 @@ export async function executeBuild(
       {
         env: { ...process.env, DOCKER_BUILDKIT: "1" },
         timeoutMs: env.BUILD_TIMEOUT_MS,
-        onLog: (_s, chunk) => log("docker", chunk),
+        onLog: (s, chunk) => log("docker", chunk, s === "stderr" ? "STDERR" : "STDOUT"),
       }
     );
 

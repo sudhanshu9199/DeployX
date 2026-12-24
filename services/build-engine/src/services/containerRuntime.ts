@@ -20,38 +20,61 @@ export interface StartContainerOptions {
 }
 
 const SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const ALLOWED_BASE_DOMAINS = new Set(
+  (process.env.ALLOWED_BASE_DOMAINS ?? "localhost")
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean)
+);
 
 export function buildTraefikLabels(
   routerName: string,
   subdomain: string,
   containerPort: number,
-  baseDomain = "localhost"
+  baseDomain = "localhost",
+  healthPath: string | null = "/health"
 ): string[] {
   const normalized = subdomain.toLowerCase().trim();
+  const normalizedDomain = baseDomain.toLowerCase().trim();
   if (!SUBDOMAIN_REGEX.test(normalized)) {
     throw new Error(`Rejected invalid subdomain: ${subdomain}`);
   }
+  // DX-004-R3: Validate baseDomain against an explicit allowlist before rule interpolation
+  if (!ALLOWED_BASE_DOMAINS.has(normalizedDomain)) {
+    throw new Error(`Rejected disallowed baseDomain: ${baseDomain}`);
+  }
   const serviceKey = routerName.replace(/[^a-zA-Z0-9_-]/g, "");
-  return [
+  const labels = [
     "--label",
     "traefik.enable=true",
     "--label",
     `traefik.docker.network=${RUNTIME_NETWORK}`,
     "--label",
-    `traefik.http.routers.${serviceKey}.rule=Host(\`${normalized}.${baseDomain}\`)`,
+    `traefik.http.routers.${serviceKey}.rule=Host(\`${normalized}.${normalizedDomain}\`)`,
     "--label",
     `traefik.http.routers.${serviceKey}.entrypoints=websecure`,
     "--label",
     `traefik.http.routers.${serviceKey}.tls=true`,
     "--label",
     `traefik.http.services.${serviceKey}.loadbalancer.server.port=${containerPort}`,
-    "--label",
-    `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.path=/health`,
-    "--label",
-    `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.interval=5s`,
-    "--label",
-    `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.timeout=2s`,
   ];
+
+  // DX-004-R2: Configurable HTTP health-check path (pass null to use TCP fallback)
+  if (healthPath) {
+    if (!healthPath.startsWith("/")) {
+      throw new Error(`Health check path must start with '/': ${healthPath}`);
+    }
+    labels.push(
+      "--label",
+      `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.path=${healthPath}`,
+      "--label",
+      `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.interval=5s`,
+      "--label",
+      `traefik.http.services.${serviceKey}.loadbalancer.healthcheck.timeout=2s`
+    );
+  }
+
+  return labels;
 }
 
 export interface ContainerStartResult {
@@ -206,6 +229,16 @@ export async function waitForContainerHealth(
 
 export async function stopAndRemoveContainer(containerId: string): Promise<void> {
   await runCommand("docker", ["rm", "-f", containerId], { timeoutMs: 15_000 });
+}
+
+/**
+ * DX-005.1-R3: Verifies a Docker image still exists locally before allowing rollback.
+ */
+export async function verifyImageExists(imageTag: string): Promise<boolean> {
+  const res = await runCommand("docker", ["image", "inspect", imageTag], {
+    timeoutMs: 10_000,
+  });
+  return res.exitCode === 0;
 }
 
 /**

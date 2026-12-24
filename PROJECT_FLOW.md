@@ -66,11 +66,14 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 - [x] **Step 4.5 (`DX-004.5` — Dec 29):** Health-aware traffic switching labels (`loadbalancer.healthcheck.path=/health`).
 - [x] **Step 4.6 (`DX-004.6` — Dec 30):** Integration tests & live `https://myapp.localhost` verification.
 
-### Sprint 5 — Production Features (`DX-005`)
-- React + Vite + TypeScript + Tailwind + shadcn/ui dashboard (ONLY built after engine works!).
-- Real-time build & runtime logs via Socket.IO.
-- Encrypted environment variables (AES-256-GCM).
-- One-click rollback to previous working image tag.
+### Sprint 5 — Control Plane Dashboard (`DX-005`)  ⬅️ **CURRENT SPRINT** (24 Dec 2026 – 4 Jan 2027)
+- [x] **Step 5.1 (`DX-005.1` — Dec 24):** Dashboard architecture & UI design proposal approved with conditions (`R1` CSRF/cookie, `R2` Socket.IO join-before-query replay, `R3` rollback image-existence check, `R4` `STOPPED` clarity & configurable `healthPath`).
+- [x] **Step 5.2 (`DX-005.2` — Dec 25):** React + Vite + TypeScript + Tailwind + shadcn/ui setup (`apps/web`).
+- [x] **Step 5.3 (`DX-005.3` — Dec 27):** Authentication & protected routes (`deployx_session` HTTP-only cookie, `X-CSRF-Token`, `Origin` validation, revocation).
+- [x] **Step 5.4 (`DX-005.4` — Dec 29):** Projects & deployment history dashboard (`apps/web` wired to `/api/projects` & `/api/deployments`).
+- [x] **Step 5.5 (`DX-005.5` — Dec 31):** Socket.IO live build/runtime log streaming (auth + join-before-query `seq > lastSeq` backfill).
+- [x] **Step 5.6 (`DX-005.6` — Jan 2):** One-click rollback API & UI (`docker image inspect` check, immutable new deployment record).
+- [x] **Step 5.7 (`DX-005.7` — Jan 4):** Live browser demo verified (`deployx-demo.localhost` `HEALTHY`, live logs, rollback UI) & final Sprint 5 sign-off.
 
 ### Sprint 6 — QA, Security & Client Delivery (`DX-006`)
 - Security audit & threat-model documentation (container escape limits, resource quotas, secret handling).
@@ -92,8 +95,9 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ## 4. Current Status Tracker
 
-- **Active Sprint:** Sprint 4 (`DX-004`) Complete → Ready for Sprint 5 (`DX-005`: Dashboard, Real-Time Logs & Rollback)
-- **Active Step:** Commit & push `feat/dx-004-networking-https`, open PR to `main`, and start Sprint 5 (`DX-005`).
+- **Active Sprint:** Sprint 5 (`DX-005`) Complete → Ready for Sprint 6 (`DX-006`: QA, Security Audit, Zero-Downtime Proof & \$0 Live Link)
+- **Active Step:** Commit & push `feat/dx-005-dashboard`, then start Sprint 6 (`DX-006`).
+- **Hardening Completed:** `DX-004-R1` (`socket-proxy`), `DX-004-R2` (configurable `healthPath`), `DX-004-R3` (`ALLOWED_BASE_DOMAINS`). Pending live QA: `DX-004-R4` (continuous-request zero-downtime cutover test).
 - **Interview Prep Sheet:** [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) (updated every sprint)
 - **Completed Engineering Records:**
   - **Sprint 1 (`DX-001`):** `https://github.com/sudhanshu9199/DeployX` | Branch: `feat/dx-001-infra-foundation` | Commit: `da77ee78d49dbbdccce814927214f02a832da33d` (`feat(dx-001): complete Sprint 1 infra foundation, hardened sample app, and docs`)
