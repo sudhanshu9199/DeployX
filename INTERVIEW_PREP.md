@@ -154,3 +154,16 @@
 
 ### Q35. Tell me about a real React 19 StrictMode bug you caught in your live log viewer.
 - **Answer:** PostgreSQL had all 52 sequential `BuildLog` rows (`1..52`), yet the browser skipped lines (`2, 5, 8, 11...`). Root cause: we mutated `seenSeqRef.current.add(seq)` *inside* `setLogs(prev => ...)`. React 19 StrictMode invokes updater functions twice, so the second call saw lines added during the first call and filtered them out. **Fix:** make the updater pure (`new Set(prev.map(l => l.seq))`) with zero ref mutations inside it.
+
+---
+
+## Sprint 6 (`DX-006`) — QA, Security Trade-offs & Scaling
+
+### Q36. What are the biggest security limitations of a Docker-based PaaS MVP?
+- **Answer:** Standard Docker containers share the host Linux kernel, so they are **not** a complete boundary against actively hostile multi-tenant code. Additionally, our MVP uses the shared `default` BuildKit daemon and `-e` env var flags. In production we would upgrade to **gVisor / Firecracker microVMs**, ephemeral rootless `buildkitd` builders, and tmpfs/Vault secret injection.
+
+### Q37. How did you verify zero-downtime deployment?
+- **Answer:** We ran a continuous HTTPS probe loop (`100ms` interval) against `https://deployx-demo.localhost/health` while spinning up a new healthy green container behind Traefik v3.6, waiting for health checks to pass, and removing the old container — measuring total requests, `200 OK` responses, and failed requests directly.
+
+### Q38. How would you scale DeployX from 1 laptop to 10,000 developers?
+- **Answer:** (1) Replace the in-memory session revocation Set with Redis `SETEX`. (2) Switch Socket.IO cross-process tailing to Redis Streams / Pub/Sub adapter so multiple API replicas fan out logs with sub-50ms latency. (3) Push built images to a container registry (GHCR/ECR) and run stateless build workers on autoscaling spot VMs isolated with Firecracker microVMs.

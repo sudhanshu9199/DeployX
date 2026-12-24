@@ -75,10 +75,12 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 - [x] **Step 5.6 (`DX-005.6` — Jan 2):** One-click rollback API & UI (`docker image inspect` check, immutable new deployment record).
 - [x] **Step 5.7 (`DX-005.7` — Jan 4):** Live browser demo verified (`deployx-demo.localhost` `HEALTHY`, live logs, rollback UI) & final Sprint 5 sign-off.
 
-### Sprint 6 — QA, Security & Client Delivery (`DX-006`)
-- Security audit & threat-model documentation (container escape limits, resource quotas, secret handling).
-- Vitest unit/integration tests + Playwright E2E test.
-- Load test & final production demo + resume bullet points.
+### Sprint 6 — QA, Security & Client Delivery (`DX-006`)  ✅ **COMPLETE**
+- [x] Security audit & threat-model documentation ([SECURITY_THREAT_MODEL.md](./docs/SECURITY_THREAT_MODEL.md)).
+- [x] Zero-downtime blue-green cutover verified (`DX-004-R4`): **`90/90` HTTPS `200 OK`, `0` failed** ([verify-zero-downtime.sh](./services/build-engine/scripts/verify-zero-downtime.sh)).
+- [x] Vitest suite (`21/21 passed`) + full-stack production builds (`apps/web` `115.54 kB` gzip, `services/build-engine` `0` TS errors).
+- [x] 2027 resume bullets & \$0 live public link guide ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
+- [x] Living job interview sheet ([INTERVIEW_PREP.md](./INTERVIEW_PREP.md) — **Q1–Q38**).
 
 ---
 
@@ -95,8 +97,8 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ## 4. Current Status Tracker
 
-- **Active Sprint:** Sprint 5 (`DX-005`) Complete → Ready for Sprint 6 (`DX-006`: QA, Security Audit, Zero-Downtime Proof & \$0 Live Link)
-- **Active Step:** Commit & push `feat/dx-005-dashboard`, then start Sprint 6 (`DX-006`).
+- **Active Sprint:** ALL 6 SPRINTS (`DX-001` – `DX-006`) COMPLETE 🎉
+- **Active Step:** Commit final Sprint 6 docs, merge to `main`, and publish \$0 live link via Cloudflare Tunnel or Vercel + Oracle Cloud Always Free.
 - **Hardening Completed:** `DX-004-R1` (`socket-proxy`), `DX-004-R2` (configurable `healthPath`), `DX-004-R3` (`ALLOWED_BASE_DOMAINS`). Pending live QA: `DX-004-R4` (continuous-request zero-downtime cutover test).
 - **Interview Prep Sheet:** [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) (updated every sprint)
 - **Completed Engineering Records:**
