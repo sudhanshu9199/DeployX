@@ -1,5 +1,6 @@
 import cookieParser from "cookie-parser";
 import express from "express";
+import { env } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { authRouter } from "./routes/auth.route.js";
 import { deploymentRouter } from "./routes/deployment.route.js";
@@ -11,6 +12,24 @@ export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
+
+  // Allow cross-origin credentialed requests strictly from ALLOWED_ORIGINS (e.g., Vercel frontend -> Render API)
+  const allowedOrigins = new Set(env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()));
+  app.use((req, res, next) => {
+    const origin = req.header("origin");
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      if (req.method === "OPTIONS") {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
+
   app.use(cookieParser());
 
   // Capture raw request bytes so HMAC SHA-256 webhook verification uses exact GitHub payload bytes

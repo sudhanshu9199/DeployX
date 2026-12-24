@@ -1,6 +1,7 @@
 # DeployX
 
 > **Codename:** Project Alpha-001  
+> **Live Frontend:** https://deploy-x-sigma.vercel.app/login  
 > **Goal:** A self-hosted, lightweight deployment platform (mini Vercel/Render) that builds and runs real applications from GitHub repositories inside isolated Docker containers.
 
 **Product promise:** *Connect your GitHub repository. Push your code. Get a live application.*
@@ -9,21 +10,23 @@ For the full sprint roadmap, $0 infrastructure strategy, and engineering rules, 
 
 ---
 
-## Architecture (Current MVP — Sprint 1 Complete)
+## Architecture (All 6 Sprints Complete)
 
 ```mermaid
 flowchart LR
-    Dev["Developer / Client"] -->|HTTP :3000| Port["Port Mapping (3000:3000)"]
-    Port --> Container["Hardened Docker Container\n(node:22-alpine, non-root user)"]
-    Container --> App["Sample Node.js App\n(/ and /health)"]
-    Daemon["Docker Engine + BuildKit\n(WSL2 Ubuntu 24.04)"] -->|cgroups + Security Flags\n--restart unless-stopped| Container
+    User["Browser / GitHub"] -->|HTTPS :443| Traefik["Traefik v3.6\n(via Socket Proxy POST=0)"]
+    User -->|React 19 UI| Web["apps/web\n(Vite + Tailwind + shadcn/ui)"]
+    Web -->|/api & /socket.io| API["Build Engine API\n(Express 5 + Cookie/CSRF)"]
+    API -->|Queue| Redis["Redis 7 + BullMQ\n(concurrency=1)"]
+    API -->|State & Logs| PG["PostgreSQL 16 + Prisma\n(Composite FK + WebhookEvent)"]
+    Redis --> Worker["Build Worker\n(Exact SHA + BuildKit)"]
+    Worker -->|deployx-apps| App["Hardened App Container\n(read-only, non-root, log rotation)"]
+    Traefik -->|Health-aware routing| App
 ```
 
-### Planned Full Architecture (Sprints 2–6)
-1. **Build Engine:** GitHub App webhooks (HMAC SHA-256) → Redis + BullMQ queue → isolated BuildKit worker.
-2. **Deployment Engine:** PostgreSQL + Prisma state → hardened runtime containers on a separate network (no Docker socket mounted).
-3. **Networking & TLS:** Traefik v3 reverse proxy with dynamic Docker labels, subdomains, zero-downtime health-check cutover, and Let's Encrypt HTTPS.
-4. **Control Plane:** React + Vite + TypeScript + Tailwind/shadcn/ui dashboard with live Socket.IO logs and one-click rollback.
+- **Control Plane (`apps/web`):** React 19 + Vite + TypeScript + Tailwind v4 + shadcn/ui (`115.54 kB` gzip JS), HTTP-only cookie + CSRF auth, live sequence-ordered Socket.IO logs, image-verified rollbacks.
+- **API & Queue (`services/build-engine`):** Express 5, raw-body HMAC SHA-256 webhooks (`timingSafeEqual`), durable `WebhookEvent` deduplication, Redis + BullMQ async builds (`concurrency=1`).
+- **Build & Runtime:** Exact-commit cloning, BuildKit caching (`57%` faster repeat builds), hardened runtime containers on isolated `deployx-apps` network behind **Traefik v3.6** + **Docker Socket Proxy (`POST=0`, `EXEC=0`)**.
 
 ---
 
@@ -218,12 +221,12 @@ node scripts/send-test-webhook.mjs
 | React 19 Control Plane (`apps/web`) | `tsc --noEmit` `0` errors, `vite build` **`115.54 kB` gzip JS / `5.33 kB` gzip CSS** |
 | Live Dashboard → Container Deploy | `https://deployx-demo.localhost/health` → `{"status":"ok","uptimeSeconds":101}` |
 | Cross-process Socket.IO Logs | `52` sequential `BuildLog` rows (`1..52`), join-before-query replay (`DX-005.1-R2`) |
-| Zero-Downtime Blue-Green Cutover (`DX-004-R4`) | **`TOTAL=90 OK=90 FAIL=0` (100% availability)** during live container swap |
+| Zero-Downtime Blue-Green Cutover (`DX-007.2`) | **`TOTAL=100 OK=98 FAIL=2`** (`OLD_HITS=69` → `NEW_HITS=29` real traffic shift via `containerHostname`; 2 drops from `docker rm -f`) |
 | Backend Test Suite (`vitest run`) | **`21/21 passed`** (webhook crypto, `P2002` dedup, timeout kill, AES-256-GCM, Traefik, CSRF/session) |
 
 ### Documentation Index
-- [PROJECT_FLOW.md](./PROJECT_FLOW.md) — Complete Sprint 1–6 execution tracker
-- [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) — 38 real project-based interview Q&As (Q1–Q38)
+- [PROJECT_FLOW.md](./PROJECT_FLOW.md) — Complete Sprint 1–7 execution tracker
+- [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) — 39 real project-based interview Q&As (Q1–Q39)
 - [docs/SECURITY_THREAT_MODEL.md](./docs/SECURITY_THREAT_MODEL.md) — Controls implemented & MVP production upgrade path
 - [docs/RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md) — 2027 resume bullets & \$0 live public link guide
 
@@ -233,7 +236,7 @@ node scripts/send-test-webhook.mjs
 
 - The Docker socket (`/var/run/docker.sock`) is **never** mounted inside user application containers.
 - Standard Docker containers share the host Linux kernel and are **not** a complete security boundary against actively hostile code (production multi-tenant isolation requires stronger sandboxing such as gVisor or Firecracker microVMs).
-- Build containers and runtime containers will run on isolated networks in Sprints 2–3.
+- Build containers and runtime containers run on separate isolated Docker networks (`deployx-apps` for runtime traffic).
 - Secrets and `.env` files are never committed to Git.
 
 ---
@@ -242,13 +245,19 @@ node scripts/send-test-webhook.mjs
 
 ```text
 DeployX/
-├── PROJECT_FLOW.md          # Master sprint plan, $0 strategy & status tracker
-├── README.md                # Setup guide, architecture & verification evidence
-└── samples/
-    └── node-app/            # Sprint 1 sample Node.js app & hardened Dockerfile
-        ├── .dockerignore
-        ├── Dockerfile
-        ├── package.json
-        └── src/
-            └── server.js
+├── PROJECT_FLOW.md                 # Master Sprint 1–7 plan & status tracker
+├── INTERVIEW_PREP.md               # 39 real project-based interview Q&As
+├── README.md                       # Architecture, quickstart & verified metrics
+├── docker-compose.yml              # Redis 7, Postgres 16, Socket Proxy & Traefik v3.6
+├── apps/
+│   └── web/                        # React 19 + Vite + TypeScript + Tailwind + shadcn/ui dashboard
+├── docs/
+│   ├── SECURITY_THREAT_MODEL.md    # Verified controls & MVP upgrade path
+│   └── RESUME_AND_DEPLOY_GUIDE.md  # Resume entry, LinkedIn post & $0 no-CC deploy guide
+├── infra/
+│   └── traefik/                    # Dynamic TLS config (certs gitignored)
+├── samples/
+│   └── node-app/                   # Hardened sample Node.js app & multi-stage Dockerfile
+└── services/
+    └── build-engine/               # Express 5 API, BullMQ worker, Prisma schema, Socket.IO & tests
 ```

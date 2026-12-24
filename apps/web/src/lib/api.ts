@@ -42,6 +42,8 @@ export interface ApiProject {
 
 let currentCsrfToken: string | null = null;
 
+export const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+
 export function setCsrfToken(token: string | null) {
   currentCsrfToken = token;
 }
@@ -57,7 +59,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers.set("X-CSRF-Token", currentCsrfToken);
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers,
     credentials: "include",
