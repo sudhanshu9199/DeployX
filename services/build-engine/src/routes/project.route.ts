@@ -2,9 +2,11 @@ import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
+import { env } from "../config/env.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/requireAuth.js";
 import { enqueueBuildJob } from "../services/buildQueue.js";
+import { runDemoDeploymentPipeline } from "../services/demoRunner.js";
 
 const createProjectSchema = z.object({
   name: z
@@ -131,18 +133,29 @@ projectRouter.post("/:id/deploy", async (req: AuthenticatedRequest, res, next) =
       },
     });
 
-    await enqueueBuildJob({
-      repository: project.repoFullName,
-      cloneUrl: project.cloneUrl,
-      branch,
-      commitSha: parsed.data.commitSha,
-      deliveryId: `manual-${deployment.id}`,
-      contextPath: project.contextPath,
-      deploymentId: deployment.id,
-      projectId: project.id,
-      projectName: project.name,
-      receivedAt: new Date().toISOString(),
-    });
+    if (env.ENABLE_DEMO_WORKER === "true") {
+      runDemoDeploymentPipeline({
+        deploymentId: deployment.id,
+        projectId: project.id,
+        projectName: project.name,
+        repoFullName: project.repoFullName,
+        commitSha: parsed.data.commitSha,
+        branch,
+      });
+    } else {
+      await enqueueBuildJob({
+        repository: project.repoFullName,
+        cloneUrl: project.cloneUrl,
+        branch,
+        commitSha: parsed.data.commitSha,
+        deliveryId: `manual-${deployment.id}`,
+        contextPath: project.contextPath,
+        deploymentId: deployment.id,
+        projectId: project.id,
+        projectName: project.name,
+        receivedAt: new Date().toISOString(),
+      });
+    }
 
     res.status(202).json({ data: deployment });
   } catch (err) {

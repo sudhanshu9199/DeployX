@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
+import { env } from "../config/env.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/requireAuth.js";
 import { verifyImageExists } from "../services/containerRuntime.js";
+import { runDemoDeploymentPipeline } from "../services/demoRunner.js";
 
 const createDeploymentSchema = z.object({
   projectId: z.string().min(1),
@@ -137,7 +139,8 @@ deploymentRouter.post("/:id/rollback", async (req: AuthenticatedRequest, res, ne
       );
     }
 
-    const exists = await verifyImageExists(target.imageTag);
+    const exists =
+      env.ENABLE_DEMO_WORKER === "true" ? true : await verifyImageExists(target.imageTag);
     if (!exists) {
       throw new AppError(
         `Docker image ${target.imageTag} is no longer available locally. Trigger a rebuild instead.`,
@@ -155,6 +158,25 @@ deploymentRouter.post("/:id/rollback", async (req: AuthenticatedRequest, res, ne
         status: "QUEUED",
       },
     });
+
+    if (env.ENABLE_DEMO_WORKER === "true") {
+      const proj = await prisma.project.findUnique({
+        where: { id: target.projectId },
+        select: { name: true, repoFullName: true },
+      });
+      if (proj) {
+        runDemoDeploymentPipeline({
+          deploymentId: rollbackDeployment.id,
+          projectId: target.projectId,
+          projectName: proj.name,
+          repoFullName: proj.repoFullName,
+          commitSha: target.commitSha,
+          branch: target.branch,
+          isRollback: true,
+          existingImageTag: target.imageTag,
+        });
+      }
+    }
 
     res.status(201).json({
       data: rollbackDeployment,
