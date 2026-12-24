@@ -6,6 +6,7 @@ import { env } from "../config/env.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/requireAuth.js";
 import { enqueueBuildJob } from "../services/buildQueue.js";
+import { stopAndRemoveContainer } from "../services/containerRuntime.js";
 import { runDemoDeploymentPipeline } from "../services/demoRunner.js";
 
 const createProjectSchema = z.object({
@@ -103,6 +104,43 @@ projectRouter.get("/:id", async (req: AuthenticatedRequest, res, next) => {
     }
 
     res.status(200).json({ data: project });
+  } catch (err) {
+    next(err);
+  }
+});
+
+projectRouter.delete("/:id", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const projectId = String(req.params.id);
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, userId: req.userId },
+      select: {
+        id: true,
+        activeDeployment: { select: { containerId: true } },
+      },
+    });
+
+    if (!project) {
+      throw new AppError("Project not found", 404, "PROJECT_NOT_FOUND");
+    }
+
+    // Best-effort container cleanup when running on local Docker engine
+    if (env.ENABLE_DEMO_WORKER !== "true" && project.activeDeployment?.containerId) {
+      await stopAndRemoveContainer(project.activeDeployment.containerId).catch(() => {});
+    }
+
+    // Clear composite FK activeDeploymentId first so RESTRICT doesn't block cascade delete
+    await prisma.$transaction(async (tx) => {
+      await tx.project.update({
+        where: { id: project.id },
+        data: { activeDeploymentId: null },
+      });
+      await tx.project.delete({
+        where: { id: project.id },
+      });
+    });
+
+    res.status(200).json({ status: "deleted", id: project.id });
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { ExternalLink, FolderGit2, Plus, Rocket } from "lucide-react";
+import { ExternalLink, FolderGit2, Plus, Rocket, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,6 +51,19 @@ export function ProjectsPage() {
       navigate(`/deployments/${res.data.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to trigger deployment");
+    }
+  };
+
+  const handleDelete = async (project: ApiProject) => {
+    if (!window.confirm(`Delete "${project.name}" and all its deployment history?`)) {
+      return;
+    }
+    setError(null);
+    try {
+      await apiFetch(`/api/projects/${project.id}`, { method: "DELETE" });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete project");
     }
   };
 
@@ -131,10 +144,22 @@ export function ProjectsPage() {
                     https://{p.name}.localhost
                     <ExternalLink className="h-3 w-3" />
                   </a>
-                  <Button size="sm" variant="secondary" onClick={() => handleDeploy(p.id)}>
-                    <Rocket className="h-3.5 w-3.5" />
-                    Deploy
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => handleDeploy(p.id)}>
+                      <Rocket className="h-3.5 w-3.5" />
+                      Deploy
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => handleDelete(p)}
+                      title={`Delete ${p.name}`}
+                      aria-label={`Delete ${p.name}`}
+                      className="h-8 w-8 text-muted-foreground hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             );
