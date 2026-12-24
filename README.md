@@ -211,6 +211,24 @@ node scripts/send-test-webhook.mjs
 
 ---
 
+## Sprint 5 & 6 (`DX-005` / `DX-006`) — Dashboard, Zero-Downtime & Final Verification
+
+| Check / Criterion | Verified Result |
+| :--- | :--- |
+| React 19 Control Plane (`apps/web`) | `tsc --noEmit` `0` errors, `vite build` **`115.54 kB` gzip JS / `5.33 kB` gzip CSS** |
+| Live Dashboard → Container Deploy | `https://deployx-demo.localhost/health` → `{"status":"ok","uptimeSeconds":101}` |
+| Cross-process Socket.IO Logs | `52` sequential `BuildLog` rows (`1..52`), join-before-query replay (`DX-005.1-R2`) |
+| Zero-Downtime Blue-Green Cutover (`DX-004-R4`) | **`TOTAL=90 OK=90 FAIL=0` (100% availability)** during live container swap |
+| Backend Test Suite (`vitest run`) | **`21/21 passed`** (webhook crypto, `P2002` dedup, timeout kill, AES-256-GCM, Traefik, CSRF/session) |
+
+### Documentation Index
+- [PROJECT_FLOW.md](./PROJECT_FLOW.md) — Complete Sprint 1–6 execution tracker
+- [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) — 38 real project-based interview Q&As (Q1–Q38)
+- [docs/SECURITY_THREAT_MODEL.md](./docs/SECURITY_THREAT_MODEL.md) — Controls implemented & MVP production upgrade path
+- [docs/RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md) — 2027 resume bullets & \$0 live public link guide
+
+---
+
 ## Security Notes & MVP Limitations
 
 - The Docker socket (`/var/run/docker.sock`) is **never** mounted inside user application containers.
