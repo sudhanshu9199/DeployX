@@ -145,3 +145,12 @@
 
 ### Q33. Why must the backend check Docker image existence before executing a rollback?
 - **Answer:** A PostgreSQL `Deployment` row storing `imageTag` does not guarantee the image wasn't pruned on the host. Verify with `docker image inspect <imageTag>` first, always create a **new immutable `Deployment` record** referencing the old image/commit, and fail clearly (or offer rebuild) if the image is gone.
+
+### Q34. Why did Prisma throw `could not locate the Query Engine for runtime "debian-openssl-3.0.x"` in WSL2?
+- **Answer:** Prisma Client was generated on **Windows** (`native` = `windows`), so the Linux query engine binary wasn't downloaded. Adding `binaryTargets = ["native", "debian-openssl-3.0.x"]` in `schema.prisma` and re-running `npx prisma generate` bundles both binaries so tests run on Windows while the API runs inside Linux WSL2 / Docker.
+
+### Q34. Why did Vite proxy return `ECONNREFUSED 127.0.0.1:4000` even though the API was running in WSL2?
+- **Answer:** WSL2 forwarded the Node wildcard `*:4000` socket on Windows **IPv6 (`::1:4000`)**, not IPv4 (`127.0.0.1:4000`). Targeting `http://localhost:4000` in Vite's proxy allowed dual-stack resolution and immediately connected `/api` and `/socket.io`.
+
+### Q35. Tell me about a real React 19 StrictMode bug you caught in your live log viewer.
+- **Answer:** PostgreSQL had all 52 sequential `BuildLog` rows (`1..52`), yet the browser skipped lines (`2, 5, 8, 11...`). Root cause: we mutated `seenSeqRef.current.add(seq)` *inside* `setLogs(prev => ...)`. React 19 StrictMode invokes updater functions twice, so the second call saw lines added during the first call and filtered them out. **Fix:** make the updater pure (`new Set(prev.map(l => l.seq))`) with zero ref mutations inside it.

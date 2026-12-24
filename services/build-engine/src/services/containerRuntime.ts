@@ -232,6 +232,16 @@ export async function stopAndRemoveContainer(containerId: string): Promise<void>
 }
 
 /**
+ * DX-005.1-R3: Verifies a Docker image still exists locally before allowing rollback.
+ */
+export async function verifyImageExists(imageTag: string): Promise<boolean> {
+  const res = await runCommand("docker", ["image", "inspect", imageTag], {
+    timeoutMs: 10_000,
+  });
+  return res.exitCode === 0;
+}
+
+/**
  * Atomically promotes a healthy deployment inside a PostgreSQL transaction.
  * Protected by composite FK: Project(id, activeDeploymentId) -> Deployment(projectId, id).
  * Returns `previousContainerId` so the orchestrator can stop it after cutover.

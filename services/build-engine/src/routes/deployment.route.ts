@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/requireAuth.js";
+import { verifyImageExists } from "../services/containerRuntime.js";
 
 const createDeploymentSchema = z.object({
   projectId: z.string().min(1),
@@ -87,6 +88,78 @@ deploymentRouter.post("/", async (req: AuthenticatedRequest, res, next) => {
     });
 
     res.status(201).json({ data: deployment });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DX-005.6 & DX-005.1-R3: Immutable rollback endpoint.
+ * - Verifies ownership & rollback eligibility (HEALTHY/STOPPED with imageTag)
+ * - Confirms Docker image still exists before rollback (409 if pruned)
+ * - Creates a NEW Deployment record referencing the old image & commit SHA
+ */
+deploymentRouter.post("/:id/rollback", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const target = await prisma.deployment.findFirst({
+      where: {
+        id,
+        project: { userId: req.userId },
+      },
+      select: {
+        id: true,
+        projectId: true,
+        commitSha: true,
+        branch: true,
+        imageTag: true,
+        status: true,
+      },
+    });
+
+    if (!target) {
+      throw new AppError("Deployment not found", 404, "DEPLOYMENT_NOT_FOUND");
+    }
+
+    if (target.status !== "HEALTHY" && target.status !== "STOPPED") {
+      throw new AppError(
+        "Only previously healthy or stopped deployments are eligible for rollback",
+        409,
+        "ROLLBACK_NOT_ELIGIBLE"
+      );
+    }
+
+    if (!target.imageTag) {
+      throw new AppError(
+        "Deployment has no recorded Docker image tag for rollback",
+        409,
+        "IMAGE_TAG_MISSING"
+      );
+    }
+
+    const exists = await verifyImageExists(target.imageTag);
+    if (!exists) {
+      throw new AppError(
+        `Docker image ${target.imageTag} is no longer available locally. Trigger a rebuild instead.`,
+        409,
+        "IMAGE_NOT_FOUND"
+      );
+    }
+
+    const rollbackDeployment = await prisma.deployment.create({
+      data: {
+        projectId: target.projectId,
+        commitSha: target.commitSha,
+        branch: target.branch,
+        imageTag: target.imageTag,
+        status: "QUEUED",
+      },
+    });
+
+    res.status(201).json({
+      data: rollbackDeployment,
+      rolledBackFrom: target.id,
+    });
   } catch (err) {
     next(err);
   }

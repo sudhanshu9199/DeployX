@@ -19,6 +19,13 @@ import {
   buildTraefikLabels,
   RUNTIME_NETWORK,
 } from "../src/services/containerRuntime.js";
+import {
+  createSessionToken,
+  isAllowedOrigin,
+  revokeSession,
+  verifyCsrfToken,
+  verifySessionToken,
+} from "../src/services/sessionAuth.js";
 import { decryptSecret, encryptSecret } from "../src/services/secrets.js";
 import { createApp } from "../src/app.js";
 
@@ -258,6 +265,26 @@ describe("Sprint 4: Traefik v3 dynamic subdomain routing & health checks", () =>
     expect(custom).toContain("traefik.http.services.dx-proj1.loadbalancer.healthcheck.path=/api/ready");
     const tcpFallback = buildTraefikLabels("dx-proj1", "myapp", 3000, "localhost", null);
     expect(tcpFallback.join(" ")).not.toContain("healthcheck.path");
+  });
+});
+
+describe("Sprint 5: Signed sessions, CSRF protection & revocation (DX-005.1-R1)", () => {
+  it("creates, verifies, rejects tampered, and revokes signed session tokens", () => {
+    const { token, session } = createSessionToken({
+      id: "user_1",
+      email: "sudhanshu@deployx.local",
+      name: "Sudhanshu",
+    });
+
+    expect(verifySessionToken(token)?.userId).toBe("user_1");
+    expect(verifySessionToken(`${token}tampered`)).toBeNull();
+    expect(verifyCsrfToken(session, session.csrfToken)).toBe(true);
+    expect(verifyCsrfToken(session, "wrong-csrf")).toBe(false);
+    expect(isAllowedOrigin("http://localhost:5173")).toBe(true);
+    expect(isAllowedOrigin("https://evil.example.com")).toBe(false);
+
+    revokeSession(session.jti);
+    expect(verifySessionToken(token)).toBeNull();
   });
 });
 

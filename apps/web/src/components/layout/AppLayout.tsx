@@ -4,12 +4,14 @@ import {
   Activity,
   FolderGit2,
   LayoutDashboard,
+  LogOut,
   Menu,
   Rocket,
   ShieldCheck,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -26,8 +28,15 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { user, logout } = useAuth();
   const location = useLocation();
   const pageTitle = ROUTE_TITLES[location.pathname] ?? "DeployX";
+  const initials = (user?.name ?? "SG")
+    .split(" ")
+    .map((n) => n[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-card">
@@ -125,8 +134,11 @@ export function AppLayout() {
               Engine Ready
             </div>
             <div className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold">
-              SG
+              {initials}
             </div>
+            <Button variant="ghost" size="icon" onClick={logout} title="Sign out" aria-label="Sign out">
+              <LogOut className="h-4 w-4" />
+            </Button>
           </div>
         </header>
 

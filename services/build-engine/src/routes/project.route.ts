@@ -1,0 +1,151 @@
+import { Prisma } from "@prisma/client";
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../config/db.js";
+import { AppError } from "../middleware/errorHandler.js";
+import { requireAuth, type AuthenticatedRequest } from "../middleware/requireAuth.js";
+import { enqueueBuildJob } from "../services/buildQueue.js";
+
+const createProjectSchema = z.object({
+  name: z
+    .string()
+    .min(2)
+    .max(60)
+    .regex(/^[a-z0-9][a-z0-9-]*$/i, "Use letters, numbers, and hyphens only"),
+  repoFullName: z.string().min(3).max(120),
+  cloneUrl: z
+    .string()
+    .url()
+    .refine((u) => u.startsWith("https://"), "Only https:// repository URLs are allowed"),
+  defaultBranch: z.string().min(1).default("main"),
+  contextPath: z.string().min(1).default("."),
+});
+
+const triggerDeploySchema = z.object({
+  commitSha: z.string().regex(/^[0-9a-f]{40}$/i, "Expected a 40-character commit SHA"),
+  branch: z.string().min(1).optional(),
+});
+
+export const projectRouter = Router();
+projectRouter.use(requireAuth);
+
+projectRouter.get("/", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const projects = await prisma.project.findMany({
+      where: { userId: req.userId },
+      orderBy: { updatedAt: "desc" },
+      include: {
+        activeDeployment: {
+          select: {
+            id: true,
+            commitSha: true,
+            branch: true,
+            status: true,
+            imageTag: true,
+            createdAt: true,
+          },
+        },
+        _count: { select: { deployments: true } },
+      },
+    });
+
+    res.status(200).json({ data: projects });
+  } catch (err) {
+    next(err);
+  }
+});
+
+projectRouter.post("/", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const parsed = createProjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError("Invalid project payload", 400, "INVALID_PAYLOAD");
+    }
+
+    const project = await prisma.project.create({
+      data: {
+        userId: req.userId!,
+        name: parsed.data.name.toLowerCase(),
+        repoFullName: parsed.data.repoFullName,
+        cloneUrl: parsed.data.cloneUrl,
+        defaultBranch: parsed.data.defaultBranch,
+        contextPath: parsed.data.contextPath,
+      },
+    });
+
+    res.status(201).json({ data: project });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      next(new AppError("A project with this name already exists", 409, "PROJECT_EXISTS"));
+      return;
+    }
+    next(err);
+  }
+});
+
+projectRouter.get("/:id", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const project = await prisma.project.findFirst({
+      where: { id: String(req.params.id), userId: req.userId },
+      include: {
+        activeDeployment: true,
+        deployments: {
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        },
+      },
+    });
+
+    if (!project) {
+      throw new AppError("Project not found", 404, "PROJECT_NOT_FOUND");
+    }
+
+    res.status(200).json({ data: project });
+  } catch (err) {
+    next(err);
+  }
+});
+
+projectRouter.post("/:id/deploy", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const parsed = triggerDeploySchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError("Invalid deploy payload", 400, "INVALID_PAYLOAD");
+    }
+
+    const project = await prisma.project.findFirst({
+      where: { id: String(req.params.id), userId: req.userId },
+    });
+
+    if (!project) {
+      throw new AppError("Project not found", 404, "PROJECT_NOT_FOUND");
+    }
+
+    const branch = parsed.data.branch ?? project.defaultBranch;
+    const deployment = await prisma.deployment.create({
+      data: {
+        projectId: project.id,
+        commitSha: parsed.data.commitSha,
+        branch,
+        status: "QUEUED",
+      },
+    });
+
+    await enqueueBuildJob({
+      repository: project.repoFullName,
+      cloneUrl: project.cloneUrl,
+      branch,
+      commitSha: parsed.data.commitSha,
+      deliveryId: `manual-${deployment.id}`,
+      contextPath: project.contextPath,
+      deploymentId: deployment.id,
+      projectId: project.id,
+      projectName: project.name,
+      receivedAt: new Date().toISOString(),
+    });
+
+    res.status(202).json({ data: deployment });
+  } catch (err) {
+    next(err);
+  }
+});

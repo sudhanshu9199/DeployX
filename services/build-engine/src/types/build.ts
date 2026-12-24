@@ -7,6 +7,10 @@ export interface BuildJobPayload {
   receivedAt: string;
   /** Optional relative subdirectory inside the repo containing the Dockerfile (defaults to ".") */
   contextPath?: string;
+  /** Optional database linkage when triggered from the DeployX Control Plane */
+  deploymentId?: string;
+  projectId?: string;
+  projectName?: string;
 }
 
 export interface BuildJobResult {
