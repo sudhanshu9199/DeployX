@@ -1,6 +1,7 @@
 # DeployX
 
 > **Codename:** Project Alpha-001  
+> **Live Frontend:** https://deploy-x-sigma.vercel.app/login  
 > **Goal:** A self-hosted, lightweight deployment platform (mini Vercel/Render) that builds and runs real applications from GitHub repositories inside isolated Docker containers.
 
 **Product promise:** *Connect your GitHub repository. Push your code. Get a live application.*
@@ -220,12 +221,12 @@ node scripts/send-test-webhook.mjs
 | React 19 Control Plane (`apps/web`) | `tsc --noEmit` `0` errors, `vite build` **`115.54 kB` gzip JS / `5.33 kB` gzip CSS** |
 | Live Dashboard → Container Deploy | `https://deployx-demo.localhost/health` → `{"status":"ok","uptimeSeconds":101}` |
 | Cross-process Socket.IO Logs | `52` sequential `BuildLog` rows (`1..52`), join-before-query replay (`DX-005.1-R2`) |
-| Zero-Downtime Blue-Green Cutover (`DX-007.2`) | **`TOTAL=90 OK=90 FAIL=0`** (`OLD_HITS=49` → `NEW_HITS=41`, verified by `containerHostname`) |
+| Zero-Downtime Blue-Green Cutover (`DX-007.2`) | **`TOTAL=100 OK=98 FAIL=2`** (`OLD_HITS=69` → `NEW_HITS=29` real traffic shift via `containerHostname`; 2 drops from `docker rm -f`) |
 | Backend Test Suite (`vitest run`) | **`21/21 passed`** (webhook crypto, `P2002` dedup, timeout kill, AES-256-GCM, Traefik, CSRF/session) |
 
 ### Documentation Index
-- [PROJECT_FLOW.md](./PROJECT_FLOW.md) — Complete Sprint 1–6 execution tracker
-- [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) — 38 real project-based interview Q&As (Q1–Q38)
+- [PROJECT_FLOW.md](./PROJECT_FLOW.md) — Complete Sprint 1–7 execution tracker
+- [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) — 39 real project-based interview Q&As (Q1–Q39)
 - [docs/SECURITY_THREAT_MODEL.md](./docs/SECURITY_THREAT_MODEL.md) — Controls implemented & MVP production upgrade path
 - [docs/RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md) — 2027 resume bullets & \$0 live public link guide
 
@@ -235,7 +236,7 @@ node scripts/send-test-webhook.mjs
 
 - The Docker socket (`/var/run/docker.sock`) is **never** mounted inside user application containers.
 - Standard Docker containers share the host Linux kernel and are **not** a complete security boundary against actively hostile code (production multi-tenant isolation requires stronger sandboxing such as gVisor or Firecracker microVMs).
-- Build containers and runtime containers will run on isolated networks in Sprints 2–3.
+- Build containers and runtime containers run on separate isolated Docker networks (`deployx-apps` for runtime traffic).
 - Secrets and `.env` files are never committed to Git.
 
 ---
@@ -244,13 +245,19 @@ node scripts/send-test-webhook.mjs
 
 ```text
 DeployX/
-├── PROJECT_FLOW.md          # Master sprint plan, $0 strategy & status tracker
-├── README.md                # Setup guide, architecture & verification evidence
-└── samples/
-    └── node-app/            # Sprint 1 sample Node.js app & hardened Dockerfile
-        ├── .dockerignore
-        ├── Dockerfile
-        ├── package.json
-        └── src/
-            └── server.js
+├── PROJECT_FLOW.md                 # Master Sprint 1–7 plan & status tracker
+├── INTERVIEW_PREP.md               # 39 real project-based interview Q&As
+├── README.md                       # Architecture, quickstart & verified metrics
+├── docker-compose.yml              # Redis 7, Postgres 16, Socket Proxy & Traefik v3.6
+├── apps/
+│   └── web/                        # React 19 + Vite + TypeScript + Tailwind + shadcn/ui dashboard
+├── docs/
+│   ├── SECURITY_THREAT_MODEL.md    # Verified controls & MVP upgrade path
+│   └── RESUME_AND_DEPLOY_GUIDE.md  # Resume entry, LinkedIn post & $0 no-CC deploy guide
+├── infra/
+│   └── traefik/                    # Dynamic TLS config (certs gitignored)
+├── samples/
+│   └── node-app/                   # Hardened sample Node.js app & multi-stage Dockerfile
+└── services/
+    └── build-engine/               # Express 5 API, BullMQ worker, Prisma schema, Socket.IO & tests
 ```

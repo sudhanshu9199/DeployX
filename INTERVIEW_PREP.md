@@ -167,3 +167,9 @@
 
 ### Q38. How would you scale DeployX from 1 laptop to 10,000 developers?
 - **Answer:** (1) Replace the in-memory session revocation Set with Redis `SETEX`. (2) Switch Socket.IO cross-process tailing to Redis Streams / Pub/Sub adapter so multiple API replicas fan out logs with sub-50ms latency. (3) Push built images to a container registry (GHCR/ECR) and run stateless build workers on autoscaling spot VMs isolated with Firecracker microVMs.
+
+### Q39. Why wasn't checking `/health` `200 OK` alone enough to prove blue-green zero-downtime cutover?
+- **Answer:** If a proxy misroutes or fails to register the new container, `/health` still returns `200 OK` from the old container until it dies. A proper proof probes `/` (returning `containerHostname`) to verify **both** that the old hostname served traffic *before* cutover, the new hostname served traffic *after* cutover, and **zero** requests failed during the transition.
+
+### Q39. Why did your strengthened blue-green cutover test show `98/100` (`FAIL=2`) instead of `100/100`?
+- **Answer (Honest production insight!):** Probing `/` verified traffic genuinely shifted from **`72056f9a883d` (`OLD_HITS=69`)** to **`fd4a558e1975` (`NEW_HITS=29`)**. Using `docker rm -f` killed the old container immediately while Traefik still held ~2 in-flight requests. True zero-drop cutover uses a **drain window + graceful `SIGTERM` (`docker stop --time 10`)** after the proxy stops routing new traffic to the old backend.

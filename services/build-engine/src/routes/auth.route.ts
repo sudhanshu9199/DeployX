@@ -23,7 +23,7 @@ export const authRouter = Router();
  */
 authRouter.post("/dev-login", async (req, res, next) => {
   try {
-    if (env.NODE_ENV === "production") {
+    if (env.NODE_ENV === "production" && env.ENABLE_DEMO_LOGIN !== "true") {
       throw new AppError("Dev login is disabled in production", 403, "DEV_LOGIN_DISABLED");
     }
     if (!isAllowedOrigin(req.header("origin"))) {
@@ -51,10 +51,11 @@ authRouter.post("/dev-login", async (req, res, next) => {
       name: user.name ?? parsed.data.name,
     });
 
+    const isProd = env.NODE_ENV === "production";
     res.cookie(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
-      sameSite: "lax",
-      secure: false, // Local HTTP dev; set true behind HTTPS in production
+      sameSite: isProd ? "none" : "lax",
+      secure: isProd,
       maxAge: 24 * 60 * 60 * 1000,
       path: "/",
     });

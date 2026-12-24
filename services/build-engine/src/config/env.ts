@@ -21,6 +21,7 @@ const envSchema = z.object({
   ALLOWED_ORIGINS: z
     .string()
     .default("http://localhost:5173,http://127.0.0.1:5173"),
+  ENABLE_DEMO_LOGIN: z.enum(["true", "false"]).default("false"),
 });
 
 const parsed = envSchema.safeParse(process.env);

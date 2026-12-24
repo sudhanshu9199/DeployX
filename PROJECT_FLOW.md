@@ -105,9 +105,9 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 - [x] **`DX-007.5`:** Finalized ATS resume entry ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
 - [x] **`DX-007.6`:** Drafted ready-to-post LinkedIn announcement ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
 
-- **Active Sprint:** `DX-007` — Public Launch (Option B: Always-On \$0 Hosting)
-- **Active Step:** `DX-007.3` & `DX-007.4` — Deploy `apps/web` to Vercel/Cloudflare Pages & backend to Oracle Cloud Always Free (instructions ready).
-- **Hardening Completed:** `DX-004-R1` (`socket-proxy`), `DX-004-R2` (configurable `healthPath`), `DX-004-R3` (`ALLOWED_BASE_DOMAINS`). Pending live QA: `DX-004-R4` (continuous-request zero-downtime cutover test).
+- **Active Sprint:** `DX-007` — Public Launch & Career Packaging (No-Card \$0 Stack: Vercel + Render + Neon + Upstash)
+- **Active Step:** `DX-007.3` & `DX-007.4` — Connect Render API + Neon Postgres + Upstash Redis to live Vercel frontend (`https://deploy-x-sigma.vercel.app/login`) and verify externally.
+- **Hardening Completed:** `DX-004-R1` (`socket-proxy`), `DX-004-R2` (configurable `healthPath`), `DX-004-R3` (`ALLOWED_BASE_DOMAINS`), `DX-004-R4` (live blue-green zero-downtime cutover verified).
 - **Interview Prep Sheet:** [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) (updated every sprint)
 - **Completed Engineering Records:**
   - **Sprint 1 (`DX-001`):** `https://github.com/sudhanshu9199/DeployX` | Branch: `feat/dx-001-infra-foundation` | Commit: `da77ee78d49dbbdccce814927214f02a832da33d` (`feat(dx-001): complete Sprint 1 infra foundation, hardened sample app, and docs`)

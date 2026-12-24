@@ -5,7 +5,7 @@ import { ArrowLeft, RotateCcw, Terminal, Wifi, WifiOff } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { apiFetch, type ApiBuildLog, type ApiDeployment } from "@/lib/api";
+import { API_BASE_URL, apiFetch, type ApiBuildLog, type ApiDeployment } from "@/lib/api";
 import { DEPLOYMENT_STATE_META } from "@/types/deployment";
 
 const STREAM_COLORS: Record<ApiBuildLog["stream"], string> = {
@@ -50,7 +50,10 @@ export function DeploymentDetailPage() {
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to load deployment"));
 
-    const socket: Socket = io({ withCredentials: true, transports: ["websocket", "polling"] });
+    const socket: Socket = io(API_BASE_URL || undefined, {
+      withCredentials: true,
+      transports: ["websocket", "polling"],
+    });
 
     socket.on("connect", () => {
       setConnected(true);
