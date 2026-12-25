@@ -123,6 +123,22 @@ deploymentRouter.post("/:id/rollback", async (req: AuthenticatedRequest, res, ne
       throw new AppError("Deployment not found", 404, "DEPLOYMENT_NOT_FOUND");
     }
 
+    // Pen-test fix: block rollback while another deployment is already running for this project
+    const inFlight = await prisma.deployment.findFirst({
+      where: {
+        projectId: target.projectId,
+        status: { in: ["QUEUED", "PREPARING", "STARTING"] },
+      },
+      select: { id: true, status: true },
+    });
+    if (inFlight) {
+      throw new AppError(
+        `A deployment is already in progress (${inFlight.status}). Wait for it to finish before rolling back.`,
+        409,
+        "DEPLOYMENT_IN_PROGRESS"
+      );
+    }
+
     if (target.status !== "HEALTHY" && target.status !== "STOPPED") {
       throw new AppError(
         "Only previously healthy or stopped deployments are eligible for rollback",

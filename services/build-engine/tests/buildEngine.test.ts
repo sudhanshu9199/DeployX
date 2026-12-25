@@ -288,6 +288,112 @@ describe("Sprint 5: Signed sessions, CSRF protection & revocation (DX-005.1-R1)"
   });
 });
 
+describe("Pen-test: Deploy DoS guard, SSRF restriction & auth boundary", () => {
+  let server: Server;
+  let baseUrl: string;
+  let cookieHeader: string;
+  let csrfToken: string;
+
+  beforeAll(async () => {
+    const app = createApp();
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, "127.0.0.1", () => {
+        const addr = server.address();
+        if (addr && typeof addr === "object") baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+    const { token, session } = createSessionToken({
+      id: "pentest_user",
+      email: "pentest@deployx.local",
+      name: "Pen Tester",
+    });
+    cookieHeader = `deployx_session=${token}`;
+    csrfToken = session.csrfToken;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  });
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("blocks duplicate deploy while another deployment is in flight (409 DEPLOYMENT_IN_PROGRESS)", async () => {
+    vi.spyOn(prisma.project, "findFirst").mockResolvedValue({
+      id: "proj_1",
+      userId: "pentest_user",
+      name: "strawberry-dashboard",
+      repoFullName: "sudhanshu9199/Strawberry-Dashboard",
+      cloneUrl: "https://github.com/sudhanshu9199/Strawberry-Dashboard.git",
+      defaultBranch: "main",
+      contextPath: ".",
+    } as never);
+    vi.spyOn(prisma.deployment, "findFirst").mockResolvedValue({
+      id: "dep_running",
+      status: "PREPARING",
+    } as never);
+
+    const res = await fetch(`${baseUrl}/api/projects/proj_1/deploy`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("DEPLOYMENT_IN_PROGRESS");
+  });
+
+  it("rejects SSRF / path-traversal repoFullName and non-GitHub cloneUrl (400)", async () => {
+    const res = await fetch(`${baseUrl}/api/projects`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify({
+        name: "evil-app",
+        repoFullName: "../../admin/secrets",
+        cloneUrl: "https://169.254.169.254/latest/meta-data/",
+      }),
+    });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects state-changing deploy without CSRF token (403 INVALID_CSRF)", async () => {
+    const res = await fetch(`${baseUrl}/api/projects/proj_1/deploy`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(403);
+  });
+
+  it("rejects unauthenticated deploy request (401 UNAUTHORIZED)", async () => {
+    const res = await fetch(`${baseUrl}/api/projects/proj_1/deploy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(401);
+  });
+});
+
 describe("Finding 1 & 2: Process timeout & termination", () => {
   it("terminates a hanging child process when timeoutMs expires", async () => {
     const result = await runCommand(

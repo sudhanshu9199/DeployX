@@ -261,10 +261,14 @@ export function ProjectsPage() {
                       size="sm"
                       variant="secondary"
                       onClick={() => handleDeploy(p.id)}
-                      disabled={deployingId === p.id}
+                      disabled={
+                        deployingId === p.id ||
+                        (p.activeDeployment !== null &&
+                          ["QUEUED", "PREPARING", "STARTING"].includes(p.activeDeployment.status))
+                      }
                     >
                       <Rocket className="h-3.5 w-3.5" />
-                      {deployingId === p.id ? "Starting..." : "Deploy"}
+                      {deployingId === p.id ? "Deploying..." : "Deploy"}
                     </Button>
                     <Button
                       size="icon"

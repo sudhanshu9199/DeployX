@@ -9,17 +9,31 @@ import { enqueueBuildJob } from "../services/buildQueue.js";
 import { stopAndRemoveContainer } from "../services/containerRuntime.js";
 import { runDemoDeploymentPipeline } from "../services/demoRunner.js";
 
+const REPO_FULL_NAME_REGEX = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/;
+const ACTIVE_TRANSITIONAL_STATUSES = ["QUEUED", "PREPARING", "STARTING"] as const;
+
 const createProjectSchema = z.object({
   name: z
     .string()
     .min(2)
     .max(60)
     .regex(/^[a-z0-9][a-z0-9-]*$/i, "Use letters, numbers, and hyphens only"),
-  repoFullName: z.string().min(3).max(120),
+  // Pen-test fix: prevent SSRF / path traversal when calling GitHub REST API
+  repoFullName: z
+    .string()
+    .regex(REPO_FULL_NAME_REGEX, "Expected owner/repo format")
+    .max(120),
   cloneUrl: z
     .string()
     .url()
-    .refine((u) => u.startsWith("https://"), "Only https:// repository URLs are allowed"),
+    .refine((u) => {
+      try {
+        const parsed = new URL(u);
+        return parsed.protocol === "https:" && parsed.hostname === "github.com";
+      } catch {
+        return false;
+      }
+    }, "Only https://github.com repository URLs are allowed"),
   defaultBranch: z.string().min(1).default("main"),
   contextPath: z.string().min(1).default("."),
 });
@@ -189,6 +203,23 @@ projectRouter.post("/:id/deploy", async (req: AuthenticatedRequest, res, next) =
     }
 
     const branch = parsed.data.branch ?? project.defaultBranch;
+
+    // Pen-test fix: block concurrent/repeated deploys for the same project (409 DEPLOYMENT_IN_PROGRESS)
+    const inFlight = await prisma.deployment.findFirst({
+      where: {
+        projectId: project.id,
+        status: { in: [...ACTIVE_TRANSITIONAL_STATUSES] },
+      },
+      select: { id: true, status: true },
+    });
+    if (inFlight) {
+      throw new AppError(
+        `A deployment is already in progress (${inFlight.status}). Wait for it to finish before deploying again.`,
+        409,
+        "DEPLOYMENT_IN_PROGRESS"
+      );
+    }
+
     const commitSha =
       parsed.data.commitSha ?? (await resolveLatestCommitSha(project.repoFullName, branch));
 
