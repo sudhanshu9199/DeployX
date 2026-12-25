@@ -135,15 +135,28 @@ export function ProjectsPage() {
                   )}
                 </CardHeader>
                 <CardContent className="flex items-center justify-between gap-2">
-                  <a
-                    href={`https://${p.name}.localhost`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-blue-300 hover:underline"
-                  >
-                    https://{p.name}.localhost
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                  {window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? (
+                    <a
+                      href={`https://${p.name}.localhost`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-blue-300 hover:underline"
+                    >
+                      https://{p.name}.localhost
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : (
+                    <a
+                      href={`https://github.com/${p.repoFullName}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-blue-300 hover:underline"
+                      title="Runtime subdomains (*.localhost) serve from local WSL2 Traefik"
+                    >
+                      {p.repoFullName}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                   <div className="flex items-center gap-2">
                     <Button size="sm" variant="secondary" onClick={() => handleDeploy(p.id)}>
                       <Rocket className="h-3.5 w-3.5" />

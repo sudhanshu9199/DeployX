@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../config/db.js";
@@ -11,12 +12,165 @@ import {
   SESSION_COOKIE_NAME,
 } from "../services/sessionAuth.js";
 
+const OAUTH_STATE_COOKIE = "deployx_oauth_state";
+
 const devLoginSchema = z.object({
   email: z.string().email().default("sudhanshu@deployx.local"),
   name: z.string().min(1).max(80).default("Sudhanshu Ghosh"),
 });
 
 export const authRouter = Router();
+
+function isGitHubOAuthConfigured(): boolean {
+  return Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.GITHUB_OAUTH_CALLBACK_URL);
+}
+
+function setSessionCookie(res: import("express").Response, token: string): void {
+  const isProd = env.NODE_ENV === "production";
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: isProd ? "none" : "lax",
+    secure: isProd,
+    maxAge: 24 * 60 * 60 * 1000,
+    path: "/",
+  });
+}
+
+authRouter.get("/providers", (_req, res) => {
+  res.status(200).json({
+    github: isGitHubOAuthConfigured(),
+    demo: env.NODE_ENV !== "production" || env.ENABLE_DEMO_LOGIN === "true",
+  });
+});
+
+/**
+ * Initiates GitHub OAuth with a cryptographic `state` parameter stored in an HTTP-only cookie.
+ */
+authRouter.get("/github", (_req, res, next) => {
+  if (!isGitHubOAuthConfigured()) {
+    next(new AppError("GitHub OAuth is not configured on this server", 501, "OAUTH_NOT_CONFIGURED"));
+    return;
+  }
+
+  const state = crypto.randomBytes(24).toString("base64url");
+  const isProd = env.NODE_ENV === "production";
+  res.cookie(OAUTH_STATE_COOKIE, state, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isProd,
+    maxAge: 10 * 60 * 1000,
+    path: "/",
+  });
+
+  const params = new URLSearchParams({
+    client_id: env.GITHUB_CLIENT_ID!,
+    redirect_uri: env.GITHUB_OAUTH_CALLBACK_URL!,
+    scope: "read:user user:email",
+    state,
+  });
+
+  res.redirect(`https://github.com/login/oauth/authorize?${params.toString()}`);
+});
+
+/**
+ * Handles GitHub OAuth callback: verifies `state` (timingSafeEqual), exchanges `code`,
+ * upserts User by `githubUserId`, issues signed HTTP-only session cookie, and redirects to dashboard.
+ */
+authRouter.get("/github/callback", async (req, res, next) => {
+  try {
+    if (!isGitHubOAuthConfigured()) {
+      throw new AppError("GitHub OAuth is not configured", 501, "OAUTH_NOT_CONFIGURED");
+    }
+
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    const state = typeof req.query.state === "string" ? req.query.state : "";
+    const storedState = req.cookies?.[OAUTH_STATE_COOKIE] as string | undefined;
+    res.clearCookie(OAUTH_STATE_COOKIE, { path: "/" });
+
+    if (!code || !state || !storedState) {
+      throw new AppError("Missing OAuth code or state", 400, "INVALID_OAUTH_STATE");
+    }
+
+    const a = Buffer.from(state, "utf8");
+    const b = Buffer.from(storedState, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      throw new AppError("OAuth state mismatch", 403, "INVALID_OAUTH_STATE");
+    }
+
+    const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: env.GITHUB_CLIENT_ID,
+        client_secret: env.GITHUB_CLIENT_SECRET,
+        code,
+        redirect_uri: env.GITHUB_OAUTH_CALLBACK_URL,
+      }),
+    });
+
+    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenData.access_token) {
+      throw new AppError("Failed to exchange GitHub OAuth code", 401, "OAUTH_EXCHANGE_FAILED");
+    }
+
+    const ghHeaders = {
+      Authorization: `Bearer ${tokenData.access_token}`,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "DeployX-Control-Plane",
+    };
+
+    const profileRes = await fetch("https://api.github.com/user", { headers: ghHeaders });
+    if (!profileRes.ok) {
+      throw new AppError("Failed to fetch GitHub profile", 502, "GITHUB_PROFILE_FAILED");
+    }
+    const profile = (await profileRes.json()) as {
+      id: number;
+      login: string;
+      name: string | null;
+      email: string | null;
+    };
+
+    let email = profile.email;
+    if (!email) {
+      const emailsRes = await fetch("https://api.github.com/user/emails", { headers: ghHeaders });
+      if (emailsRes.ok) {
+        const emails = (await emailsRes.json()) as Array<{
+          email: string;
+          primary: boolean;
+          verified: boolean;
+        }>;
+        const primary = emails.find((e) => e.primary && e.verified) ?? emails.find((e) => e.verified);
+        email = primary?.email ?? null;
+      }
+    }
+
+    const resolvedEmail = email ?? `${profile.login}@users.noreply.github.com`;
+    const resolvedName = profile.name ?? profile.login;
+    const githubUserId = String(profile.id);
+
+    const user = await prisma.user.upsert({
+      where: { githubUserId },
+      update: { name: resolvedName, email: resolvedEmail },
+      create: {
+        githubUserId,
+        email: resolvedEmail,
+        name: resolvedName,
+      },
+      select: { id: true, email: true, name: true },
+    });
+
+    const { token } = createSessionToken({
+      id: user.id,
+      email: user.email,
+      name: user.name ?? resolvedName,
+    });
+
+    setSessionCookie(res, token);
+    res.redirect(`${env.FRONTEND_URL.replace(/\/$/, "")}/`);
+  } catch (err) {
+    next(err);
+  }
+});
 
 /**
  * Local development session sign-in (disabled in production; replaced by GitHub OAuth + state verification).
@@ -51,14 +205,7 @@ authRouter.post("/dev-login", async (req, res, next) => {
       name: user.name ?? parsed.data.name,
     });
 
-    const isProd = env.NODE_ENV === "production";
-    res.cookie(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: isProd ? "none" : "lax",
-      secure: isProd,
-      maxAge: 24 * 60 * 60 * 1000,
-      path: "/",
-    });
+    setSessionCookie(res, token);
 
     res.status(200).json({
       user: { id: user.id, email: user.email, name: session.name },

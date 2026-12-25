@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Lock, Rocket } from "lucide-react";
+import { Github, Lock, Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/context/AuthContext";
+import { API_BASE_URL, apiFetch } from "@/lib/api";
 
 export function LoginPage() {
   const { user, login } = useAuth();
@@ -12,6 +13,16 @@ export function LoginPage() {
   const [name, setName] = useState("Sudhanshu Ghosh");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [providers, setProviders] = useState<{ github: boolean; demo: boolean }>({
+    github: false,
+    demo: true,
+  });
+
+  useEffect(() => {
+    void apiFetch<{ github: boolean; demo: boolean }>("/api/auth/providers")
+      .then(setProviders)
+      .catch(() => {});
+  }, []);
 
   if (user) {
     return <Navigate to="/" replace />;
@@ -40,42 +51,66 @@ export function LoginPage() {
           </div>
           <CardTitle className="text-xl">Sign in to DeployX</CardTitle>
           <CardDescription>
-            Local control plane session (HTTP-only cookie + CSRF protected).
+            HTTP-only cookie + CSRF protected control plane session.
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={onSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground" htmlFor="name">
-                Developer Name
-              </label>
-              <input
-                id="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
-              />
+        <CardContent className="space-y-4">
+          {providers.github && (
+            <a href={`${API_BASE_URL}/api/auth/github`} className="block">
+              <Button type="button" className="w-full">
+                <Github className="h-4 w-4" />
+                Continue with GitHub
+              </Button>
+            </a>
+          )}
+
+          {providers.github && providers.demo && (
+            <div className="relative flex items-center py-1 text-xs text-muted-foreground">
+              <span className="flex-1 border-t border-border" />
+              <span className="px-3">or demo access</span>
+              <span className="flex-1 border-t border-border" />
             </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground" htmlFor="email">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
-              />
-            </div>
-            {error && <p className="text-xs text-rose-400">{error}</p>}
-            <Button type="submit" className="w-full" disabled={submitting}>
-              <Lock className="h-4 w-4" />
-              {submitting ? "Signing in..." : "Continue to Dashboard"}
-            </Button>
-          </form>
+          )}
+
+          {providers.demo && (
+            <form onSubmit={onSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="name">
+                  Developer Name
+                </label>
+                <input
+                  id="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="email">
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                />
+              </div>
+              {error && <p className="text-xs text-rose-400">{error}</p>}
+              <Button
+                type="submit"
+                variant={providers.github ? "secondary" : "default"}
+                className="w-full"
+                disabled={submitting}
+              >
+                <Lock className="h-4 w-4" />
+                {submitting ? "Signing in..." : "Continue to Dashboard"}
+              </Button>
+            </form>
+          )}
         </CardContent>
       </Card>
     </div>

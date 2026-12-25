@@ -23,6 +23,11 @@ const envSchema = z.object({
     .default("http://localhost:5173,http://127.0.0.1:5173"),
   ENABLE_DEMO_LOGIN: z.enum(["true", "false"]).default("false"),
   ENABLE_DEMO_WORKER: z.enum(["true", "false"]).default("false"),
+  // GitHub OAuth (DX-005.1-R1: cryptographic `state` verified on callback)
+  GITHUB_CLIENT_ID: z.string().min(1).optional(),
+  GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
+  GITHUB_OAUTH_CALLBACK_URL: z.string().url().optional(),
+  FRONTEND_URL: z.string().url().default("http://localhost:5173"),
 });
 
 const parsed = envSchema.safeParse(process.env);
