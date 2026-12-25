@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Github, Lock, Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,22 +7,42 @@ import { useAuth } from "@/context/AuthContext";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
 
 export function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, exchangeOAuthCode } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("sudhanshu@deployx.local");
-  const [name, setName] = useState("Sudhanshu Ghosh");
+  const [searchParams] = useSearchParams();
+  const exchangedRef = useRef(false);
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadingProviders, setLoadingProviders] = useState(true);
   const [providers, setProviders] = useState<{ github: boolean; demo: boolean }>({
     github: false,
-    demo: true,
+    demo: false,
   });
 
   useEffect(() => {
+    const oauthCode = searchParams.get("oauth_code");
+    if (oauthCode && !exchangedRef.current) {
+      exchangedRef.current = true;
+      setSubmitting(true);
+      exchangeOAuthCode(oauthCode)
+        .then(() => navigate("/", { replace: true }))
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : "GitHub sign-in failed. Please try again.");
+          setLoadingProviders(false);
+          setSubmitting(false);
+        });
+      return;
+    }
+
     void apiFetch<{ github: boolean; demo: boolean }>("/api/auth/providers")
       .then(setProviders)
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        setError("Unable to load authentication providers. Please retry.");
+      })
+      .finally(() => setLoadingProviders(false));
+  }, [searchParams, exchangeOAuthCode, navigate]);
 
   if (user) {
     return <Navigate to="/" replace />;
@@ -30,10 +50,14 @@ export function LoginPage() {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!name.trim() || !email.trim()) {
+      setError("Please enter both your name and a valid email address.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      await login(email, name);
+      await login(email.trim(), name.trim());
       navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed");
@@ -55,61 +79,80 @@ export function LoginPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {providers.github && (
-            <a href={`${API_BASE_URL}/api/auth/github`} className="block">
-              <Button type="button" className="w-full">
-                <Github className="h-4 w-4" />
-                Continue with GitHub
-              </Button>
-            </a>
-          )}
+          {loadingProviders ? (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              Checking sign-in providers...
+            </p>
+          ) : (
+            <>
+              {providers.github && (
+                <a href={`${API_BASE_URL || ""}/api/auth/github`} className="block">
+                  <Button type="button" className="w-full">
+                    <Github className="h-4 w-4" />
+                    Continue with GitHub
+                  </Button>
+                </a>
+              )}
 
-          {providers.github && providers.demo && (
-            <div className="relative flex items-center py-1 text-xs text-muted-foreground">
-              <span className="flex-1 border-t border-border" />
-              <span className="px-3">or demo access</span>
-              <span className="flex-1 border-t border-border" />
-            </div>
-          )}
+              {providers.github && providers.demo && (
+                <div className="relative flex items-center py-1 text-xs text-muted-foreground">
+                  <span className="flex-1 border-t border-border" />
+                  <span className="px-3">or explicitly enabled demo mode</span>
+                  <span className="flex-1 border-t border-border" />
+                </div>
+              )}
 
-          {providers.demo && (
-            <form onSubmit={onSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground" htmlFor="name">
-                  Developer Name
-                </label>
-                <input
-                  id="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground" htmlFor="email">
-                  Email
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
-                />
-              </div>
-              {error && <p className="text-xs text-rose-400">{error}</p>}
-              <Button
-                type="submit"
-                variant={providers.github ? "secondary" : "default"}
-                className="w-full"
-                disabled={submitting}
-              >
-                <Lock className="h-4 w-4" />
-                {submitting ? "Signing in..." : "Continue to Dashboard"}
-              </Button>
-            </form>
+              {providers.demo && (
+                <form onSubmit={onSubmit} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="name">
+                      Developer Name
+                    </label>
+                    <input
+                      id="name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Your name"
+                      autoComplete="name"
+                      required
+                      className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="email">
+                      Email
+                    </label>
+                    <input
+                      id="email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      required
+                      className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    variant={providers.github ? "secondary" : "default"}
+                    className="w-full"
+                    disabled={submitting}
+                  >
+                    <Lock className="h-4 w-4" />
+                    {submitting ? "Signing in..." : "Continue in Demo Mode"}
+                  </Button>
+                </form>
+              )}
+
+              {!providers.github && !providers.demo && (
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-xs text-amber-300">
+                  No sign-in provider is configured on this server. Configure GitHub OAuth to enable login.
+                </p>
+              )}
+
+              {error && <p className="text-center text-xs text-rose-400">{error}</p>}
+            </>
           )}
         </CardContent>
       </Card>

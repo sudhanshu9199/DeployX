@@ -42,6 +42,9 @@ export interface ApiProject {
 
 let currentCsrfToken: string | null = null;
 
+// Use relative `/api/*` for REST calls so Vercel's rewrite keeps session cookies FIRST-PARTY
+// (prevents Brave Shields / Safari ITP third-party cookie blocking).
+// Keep VITE_API_URL for direct Socket.IO WebSocket connections.
 export const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
 export function setCsrfToken(token: string | null) {
@@ -59,7 +62,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers.set("X-CSRF-Token", currentCsrfToken);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await fetch(path, {
     ...init,
     headers,
     credentials: "include",

@@ -13,10 +13,12 @@ import {
 } from "../services/sessionAuth.js";
 
 const OAUTH_STATE_COOKIE = "deployx_oauth_state";
+const OAUTH_CODE_TTL_MS = 60 * 1000; // 60 seconds, single-use
+const pendingOAuthCodes = new Map<string, { userId: string; email: string; name: string; exp: number }>();
 
 const devLoginSchema = z.object({
-  email: z.string().email().default("sudhanshu@deployx.local"),
-  name: z.string().min(1).max(80).default("Sudhanshu Ghosh"),
+  email: z.string().trim().email(),
+  name: z.string().trim().min(1).max(80),
 });
 
 export const authRouter = Router();
@@ -165,11 +167,53 @@ authRouter.get("/github/callback", async (req, res, next) => {
       name: user.name ?? resolvedName,
     });
 
+    // Store a short-lived single-use exchange code so the frontend can redeem it
+    // via a SAME-ORIGIN proxy request (/api/auth/exchange), setting a FIRST-PARTY
+    // cookie that Brave Shields / Safari ITP / Incognito will never block.
+    const exchangeCode = crypto.randomBytes(24).toString("base64url");
+    pendingOAuthCodes.set(exchangeCode, {
+      userId: user.id,
+      email: user.email,
+      name: user.name ?? resolvedName,
+      exp: Date.now() + OAUTH_CODE_TTL_MS,
+    });
+
     setSessionCookie(res, token);
-    res.redirect(`${env.FRONTEND_URL.replace(/\/$/, "")}/`);
+    res.redirect(`${env.FRONTEND_URL.replace(/\/$/, "")}/login?oauth_code=${encodeURIComponent(exchangeCode)}`);
   } catch (err) {
     next(err);
   }
+});
+
+authRouter.post("/exchange", (req, res, next) => {
+  const code = typeof req.body?.code === "string" ? req.body.code : "";
+  const entry = code ? pendingOAuthCodes.get(code) : undefined;
+  if (code) pendingOAuthCodes.delete(code); // Strictly single-use
+
+  if (!entry || Date.now() > entry.exp) {
+    next(new AppError("Invalid or expired OAuth exchange code", 401, "INVALID_OAUTH_CODE"));
+    return;
+  }
+
+  const { token, session } = createSessionToken({
+    id: entry.userId,
+    email: entry.email,
+    name: entry.name,
+  });
+
+  // Set as first-party cookie when redeemed through Vercel /api/* rewrite
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: env.NODE_ENV === "production",
+    maxAge: 24 * 60 * 60 * 1000,
+    path: "/",
+  });
+
+  res.status(200).json({
+    user: { id: entry.userId, email: entry.email, name: entry.name },
+    csrfToken: session.csrfToken,
+  });
 });
 
 /**

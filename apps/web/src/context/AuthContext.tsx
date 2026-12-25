@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, createContext, useEffect, useState, type ReactNode } from "react";
 import { apiFetch, setCsrfToken, type ApiUser } from "@/lib/api";
 
 interface AuthContextValue {
   user: ApiUser | null;
   loading: boolean;
   login: (email: string, name: string) => Promise<void>;
+  exchangeOAuthCode: (code: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -36,6 +37,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   };
 
+  const exchangeOAuthCode = async (code: string) => {
+    const res = await apiFetch<{ user: ApiUser; csrfToken: string }>("/api/auth/exchange", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+    setCsrfToken(res.csrfToken);
+    setUser(res.user);
+  };
+
   const logout = async () => {
     await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     setCsrfToken(null);
@@ -43,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, exchangeOAuthCode, logout }}>
       {children}
     </AuthContext.Provider>
   );
