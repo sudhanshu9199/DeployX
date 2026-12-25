@@ -7,15 +7,33 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { apiFetch, type ApiDeployment, type ApiProject } from "@/lib/api";
 import { DEPLOYMENT_STATE_META } from "@/types/deployment";
 
+function parseGitHubRepoUrl(raw: string): { repoFullName: string; cloneUrl: string; suggestedName: string } | null {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== "https:" || u.hostname !== "github.com") return null;
+    const parts = u.pathname.replace(/\.git$/i, "").split("/").filter(Boolean);
+    if (parts.length < 2) return null;
+    const [owner, repo] = parts;
+    const suggestedName = repo.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+    return {
+      repoFullName: `${owner}/${repo}`,
+      cloneUrl: `https://github.com/${owner}/${repo}.git`,
+      suggestedName: suggestedName || "my-app",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function ProjectsPage() {
   const navigate = useNavigate();
   const [projects, setProjects] = useState<ApiProject[]>([]);
   const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState("deployx-demo");
-  const [repoFullName, setRepoFullName] = useState("sudhanshu9199/DeployX");
-  const [cloneUrl, setCloneUrl] = useState("https://github.com/sudhanshu9199/DeployX.git");
-  const [contextPath, setContextPath] = useState("samples/node-app");
-  const [commitSha, setCommitSha] = useState("da77ee78d49dbbdccce814927214f02a832da33d");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [name, setName] = useState("");
+  const [defaultBranch, setDefaultBranch] = useState("main");
+  const [contextPath, setContextPath] = useState(".");
+  const [deployingId, setDeployingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
@@ -26,14 +44,38 @@ export function ProjectsPage() {
 
   useEffect(load, []);
 
+  const handleRepoUrlChange = (value: string) => {
+    setRepoUrl(value);
+    const parsed = parseGitHubRepoUrl(value);
+    if (parsed && !name) {
+      setName(parsed.suggestedName);
+    }
+  };
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    const parsed = parseGitHubRepoUrl(repoUrl);
+    if (!parsed) {
+      setError("Paste a valid public GitHub URL like https://github.com/owner/repo");
+      return;
+    }
+
     try {
       await apiFetch("/api/projects", {
         method: "POST",
-        body: JSON.stringify({ name, repoFullName, cloneUrl, contextPath }),
+        body: JSON.stringify({
+          name: (name || parsed.suggestedName).trim().toLowerCase(),
+          repoFullName: parsed.repoFullName,
+          cloneUrl: parsed.cloneUrl,
+          defaultBranch: defaultBranch.trim() || "main",
+          contextPath: contextPath.trim() || ".",
+        }),
       });
+      setRepoUrl("");
+      setName("");
+      setDefaultBranch("main");
+      setContextPath(".");
       setShowForm(false);
       load();
     } catch (err) {
@@ -43,14 +85,18 @@ export function ProjectsPage() {
 
   const handleDeploy = async (projectId: string) => {
     setError(null);
+    setDeployingId(projectId);
     try {
+      // Backend automatically resolves the exact latest commit SHA from GitHub
       const res = await apiFetch<{ data: ApiDeployment }>(`/api/projects/${projectId}/deploy`, {
         method: "POST",
-        body: JSON.stringify({ commitSha }),
+        body: JSON.stringify({}),
       });
       navigate(`/deployments/${res.data.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to trigger deployment");
+    } finally {
+      setDeployingId(null);
     }
   };
 
@@ -73,7 +119,7 @@ export function ProjectsPage() {
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Projects</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Connected GitHub repositories, active commit SHAs, and live subdomain URLs.
+            Paste any public GitHub repository URL — DeployX resolves the latest commit automatically.
           </p>
         </div>
         <Button onClick={() => setShowForm((v) => !v)}>
@@ -88,17 +134,70 @@ export function ProjectsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Connect a GitHub Repository</CardTitle>
-            <CardDescription>Only https:// repository URLs are accepted.</CardDescription>
+            <CardDescription>
+              Just paste the GitHub repo URL from your browser address bar. Project name and commit SHA are detected automatically.
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-2">
-              <input placeholder="Project name (subdomain)" value={name} onChange={(e) => setName(e.target.value)} required className="rounded-md border border-border bg-muted px-3 py-2 text-sm" />
-              <input placeholder="owner/repo" value={repoFullName} onChange={(e) => setRepoFullName(e.target.value)} required className="rounded-md border border-border bg-muted px-3 py-2 text-sm" />
-              <input placeholder="https://github.com/..." value={cloneUrl} onChange={(e) => setCloneUrl(e.target.value)} required className="rounded-md border border-border bg-muted px-3 py-2 text-sm sm:col-span-2" />
-              <input placeholder="Dockerfile context (e.g. . or samples/node-app)" value={contextPath} onChange={(e) => setContextPath(e.target.value)} required className="rounded-md border border-border bg-muted px-3 py-2 text-sm" />
-              <input placeholder="Commit SHA (40 hex chars)" value={commitSha} onChange={(e) => setCommitSha(e.target.value)} className="rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs" />
-              <div className="sm:col-span-2 flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setShowForm(false)}>Cancel</Button>
+            <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="repoUrl">
+                  GitHub Repository URL
+                </label>
+                <input
+                  id="repoUrl"
+                  placeholder="https://github.com/username/my-repo"
+                  value={repoUrl}
+                  onChange={(e) => handleRepoUrlChange(e.target.value)}
+                  required
+                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="projectName">
+                  Project Name (Subdomain)
+                </label>
+                <input
+                  id="projectName"
+                  placeholder="auto-filled from repo name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="branch">
+                  Branch
+                </label>
+                <input
+                  id="branch"
+                  placeholder="main"
+                  value={defaultBranch}
+                  onChange={(e) => setDefaultBranch(e.target.value)}
+                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="contextPath">
+                  Dockerfile Folder (optional — leave as <code>.</code> if Dockerfile is at root)
+                </label>
+                <input
+                  id="contextPath"
+                  placeholder=". (or e.g. apps/api)"
+                  value={contextPath}
+                  onChange={(e) => setContextPath(e.target.value)}
+                  className="w-full rounded-md border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-zinc-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
+                  Cancel
+                </Button>
                 <Button type="submit">Save Project</Button>
               </div>
             </form>
@@ -158,9 +257,14 @@ export function ProjectsPage() {
                     </a>
                   )}
                   <div className="flex items-center gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => handleDeploy(p.id)}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleDeploy(p.id)}
+                      disabled={deployingId === p.id}
+                    >
                       <Rocket className="h-3.5 w-3.5" />
-                      Deploy
+                      {deployingId === p.id ? "Starting..." : "Deploy"}
                     </Button>
                     <Button
                       size="icon"

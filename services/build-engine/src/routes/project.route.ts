@@ -25,9 +25,36 @@ const createProjectSchema = z.object({
 });
 
 const triggerDeploySchema = z.object({
-  commitSha: z.string().regex(/^[0-9a-f]{40}$/i, "Expected a 40-character commit SHA"),
+  commitSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/i, "Expected a 40-character commit SHA")
+    .optional(),
   branch: z.string().min(1).optional(),
 });
+
+async function resolveLatestCommitSha(repoFullName: string, branch: string): Promise<string> {
+  const res = await fetch(
+    `https://api.github.com/repos/${repoFullName}/commits/${encodeURIComponent(branch)}`,
+    {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "DeployX-Control-Plane",
+      },
+    }
+  );
+  if (!res.ok) {
+    throw new AppError(
+      `Could not resolve latest commit for ${repoFullName}@${branch}. Verify the repo is public or provide a commit SHA.`,
+      400,
+      "COMMIT_RESOLUTION_FAILED"
+    );
+  }
+  const data = (await res.json()) as { sha?: string };
+  if (!data.sha || !/^[0-9a-f]{40}$/i.test(data.sha)) {
+    throw new AppError("GitHub returned an invalid commit SHA", 502, "COMMIT_RESOLUTION_FAILED");
+  }
+  return data.sha;
+}
 
 export const projectRouter = Router();
 projectRouter.use(requireAuth);
@@ -162,10 +189,13 @@ projectRouter.post("/:id/deploy", async (req: AuthenticatedRequest, res, next) =
     }
 
     const branch = parsed.data.branch ?? project.defaultBranch;
+    const commitSha =
+      parsed.data.commitSha ?? (await resolveLatestCommitSha(project.repoFullName, branch));
+
     const deployment = await prisma.deployment.create({
       data: {
         projectId: project.id,
-        commitSha: parsed.data.commitSha,
+        commitSha,
         branch,
         status: "QUEUED",
       },
@@ -177,7 +207,7 @@ projectRouter.post("/:id/deploy", async (req: AuthenticatedRequest, res, next) =
         projectId: project.id,
         projectName: project.name,
         repoFullName: project.repoFullName,
-        commitSha: parsed.data.commitSha,
+        commitSha,
         branch,
       });
     } else {
@@ -185,7 +215,7 @@ projectRouter.post("/:id/deploy", async (req: AuthenticatedRequest, res, next) =
         repository: project.repoFullName,
         cloneUrl: project.cloneUrl,
         branch,
-        commitSha: parsed.data.commitSha,
+        commitSha,
         deliveryId: `manual-${deployment.id}`,
         contextPath: project.contextPath,
         deploymentId: deployment.id,
