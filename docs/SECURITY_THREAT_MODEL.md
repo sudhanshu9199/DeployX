@@ -4,7 +4,10 @@
 
 | Surface | Control | Verified In |
 | :--- | :--- | :--- |
-| **Webhook authenticity** | Raw-body HMAC SHA-256 (`crypto.timingSafeEqual`) | `githubWebhook.ts` + Vitest |
+| **GitHub OAuth & browser binding** | Cryptographic `state` (`timingSafeEqual`) + single-use 60s exchange code bound to initiating browser nonce (`DX-008.3`) | `auth.route.ts` + Vitest |
+| **Webhook authenticity** | Raw-body HMAC SHA-256 (`timingSafeEqual`), mandatory `>= 32`-char secret in production (`DX-008.1`) | `env.ts` + `githubWebhook.ts` + Vitest |
+| **GitHub clone URL validation** | Exact `github.com` HTTPS host, no user-info/IP, owner/repo match at BOTH webhook ingress & build boundary (`DX-008.1`) | `githubWebhook.ts` + `dockerBuilder.ts` + Vitest |
+| **One in-flight deploy per project** | PostgreSQL partial unique index `one_inflight_deployment_per_project` + `409 DEPLOYMENT_IN_PROGRESS` (`DX-008.2`) | Prisma migration + routes + Vitest |
 | **Webhook replay / idempotency** | BullMQ `jobId` + durable PostgreSQL `WebhookEvent` `UNIQUE(provider, deliveryId)` (`P2002`) | `webhook.route.ts` + Vitest |
 | **Session & CSRF protection** | Signed HTTP-only `SameSite=Lax` cookie, `X-CSRF-Token`, `Origin` allowlist, 24h expiry, revocation | `sessionAuth.ts` + `requireAuth.ts` |
 | **Secrets at rest** | AES-256-GCM with unique random 12-byte IV, `authTag`, and `keyVersion` for rotation | `secrets.ts` + Vitest |
@@ -25,5 +28,5 @@
 2. **Shared BuildKit daemon:** `docker buildx build --load` uses the shared `default` driver. **Upgrade:** Ephemeral per-build rootless `buildkitd` container with strict cgroup CPU/RAM quotas and gRPC cancellation.
 3. **Secrets via `docker run -e`:** Environment variables injected via `-e` are inspectable by anyone with Docker daemon access. **Upgrade:** Mount tmpfs secret files (`0400`) or pull at boot from Vault / KMS.
 4. **In-memory session revocation:** `revokedJtis` Set resets on API restart and doesn't share across replicas. **Upgrade:** Store revoked JTIs in Redis (`SETEX`) or PostgreSQL.
-5. **Dev login vs. GitHub OAuth:** Local `/api/auth/dev-login` is disabled when `NODE_ENV=production`. **Upgrade:** Wire GitHub App OAuth with cryptographic `state` validation and PKCE.
+5. **Dev login vs. GitHub OAuth:** Real **GitHub OAuth with cryptographic `state` validation and browser-bound single-use exchange code** is implemented (`DX-008.3`). Local `/api/auth/dev-login` is disabled in production unless `ENABLE_DEMO_LOGIN=true` is explicitly opted in.
 6. **Self-signed local TLS:** `*.localhost` uses local `openssl` certs. **Upgrade:** Enable the commented Traefik Let's Encrypt ACME resolver on a public VPS domain.

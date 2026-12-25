@@ -245,16 +245,21 @@ export function ProjectsPage() {
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   ) : (
-                    <a
-                      href={`https://github.com/${p.repoFullName}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-blue-300 hover:underline"
-                      title="Runtime subdomains (*.localhost) serve from local WSL2 Traefik"
-                    >
-                      {p.repoFullName}
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                    <div className="flex flex-col gap-0.5">
+                      <a
+                        href={`https://github.com/${p.repoFullName}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-blue-300 hover:underline"
+                        title="Open GitHub repository (public demo has no Docker runtime)"
+                      >
+                        {p.repoFullName}
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <span className="text-[11px] text-amber-300/80">
+                        Demo mode — no live container URL on free tier
+                      </span>
+                    </div>
                   )}
                   <div className="flex items-center gap-2">
                     <Button

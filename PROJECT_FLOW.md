@@ -77,7 +77,7 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 
 ### Sprint 6 — QA, Security & Client Delivery (`DX-006`)  ✅ **COMPLETE**
 - [x] Security audit & threat-model documentation ([SECURITY_THREAT_MODEL.md](./docs/SECURITY_THREAT_MODEL.md)).
-- [x] Zero-downtime blue-green cutover verified (`DX-004-R4`): **`90/90` HTTPS `200 OK`, `0` failed** ([verify-zero-downtime.sh](./services/build-engine/scripts/verify-zero-downtime.sh)).
+- [x] Traffic-shift blue-green test (`DX-007.2`): **`98/100` `200 OK`, `2` failed** (`OLD_HITS=69` → `NEW_HITS=29` via `containerHostname`; zero downtime **not** yet proven until `docker rm -f` drops are eliminated).
 - [x] Vitest suite (`21/21 passed`) + full-stack production builds (`apps/web` `115.54 kB` gzip, `services/build-engine` `0` TS errors).
 - [x] 2027 resume bullets & \$0 live public link guide ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
 - [x] Living job interview sheet ([INTERVIEW_PREP.md](./INTERVIEW_PREP.md) — **Q1–Q38**).
@@ -108,7 +108,13 @@ To keep this project **$0** while making it look like a **senior-level 2027 Plat
 - [x] **`DX-007.5`:** Finalized ATS resume entry ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
 - [x] **`DX-007.6`:** Drafted ready-to-post LinkedIn announcement ([RESUME_AND_DEPLOY_GUIDE.md](./docs/RESUME_AND_DEPLOY_GUIDE.md)).
 
-- **Active Sprint:** ALL 7 SPRINTS (`DX-001` – `DX-007`) **100% COMPLETE & LIVE** 🏆
+- [x] **`DX-008.1` (PT-07):** Fail-closed `GITHUB_WEBHOOK_SECRET` + strict `github.com` `clone_url` matching at both webhook & builder boundaries.
+- [x] **`DX-008.2` (PT-08):** PostgreSQL partial unique index `one_inflight_deployment_per_project` + `P2002` → `409 DEPLOYMENT_IN_PROGRESS`.
+- [x] **`DX-008.3` (PT-09):** Browser-bound OAuth exchange nonce + `Origin` check (login-CSRF test passing).
+- [x] **`DX-008.4` (PT-10):** Removed orphaned legacy `POST /api/deployments`; rollback returns explicit `501` when runtime worker isn't connected.
+- [x] **`DX-008.5`:** Aligned `README.md`, `PROJECT_FLOW.md`, and `SECURITY_THREAT_MODEL.md` with honest test counts & traffic-shift results.
+
+- **Active Sprint:** `DX-008` Security Hardening Complete — Control-Plane Demo Acceptable | Public Multi-Tenant Hosting Not Approved
 - **Live URLs:** Frontend `https://deploy-x-sigma.vercel.app/login` | Backend `https://deployx-mldp.onrender.com/health`
 - **Hardening Completed:** `DX-004-R1` (`socket-proxy`), `DX-004-R2` (configurable `healthPath`), `DX-004-R3` (`ALLOWED_BASE_DOMAINS`), `DX-004-R4` (live blue-green zero-downtime cutover verified).
 - **Interview Prep Sheet:** [INTERVIEW_PREP.md](./INTERVIEW_PREP.md) (updated every sprint)

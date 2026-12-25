@@ -3,6 +3,7 @@ import path from "node:path";
 import { UnrecoverableError } from "bullmq";
 import { env } from "../config/env.js";
 import type { BuildJobPayload, BuildJobResult } from "../types/build.js";
+import { isValidGitHubCloneUrl } from "./githubWebhook.js";
 import { runCommand } from "./processRunner.js";
 
 const SAFE_SHA_REGEX = /^[0-9a-f]{40}$/i;
@@ -15,10 +16,14 @@ export function buildImageTag(repository: string, commitSha: string): string {
   return `deployx/${sanitizedRepo}:${commitSha.slice(0, 7)}`;
 }
 
-function assertSafeCloneInputs(cloneUrl: string, commitSha: string): void {
-  const parsed = new URL(cloneUrl);
-  if (parsed.protocol !== "https:") {
-    throw new UnrecoverableError(`Rejected non-HTTPS clone URL: ${parsed.protocol}`);
+// DX-008.1 (PT-07): Re-validate clone URL & repo match at the build execution boundary.
+export function assertSafeCloneInputs(
+  cloneUrl: string,
+  commitSha: string,
+  repository?: string
+): void {
+  if (!isValidGitHubCloneUrl(cloneUrl, repository)) {
+    throw new UnrecoverableError(`Rejected disallowed or mismatched clone URL: ${cloneUrl}`);
   }
   if (!SAFE_SHA_REGEX.test(commitSha)) {
     throw new UnrecoverableError(`Rejected invalid commit SHA: ${commitSha}`);
@@ -60,7 +65,7 @@ export async function executeBuild(
   onLog?: (stream: "STDOUT" | "STDERR" | "SYSTEM", message: string) => void
 ): Promise<BuildJobResult> {
   const startedAt = Date.now();
-  assertSafeCloneInputs(payload.cloneUrl, payload.commitSha);
+  assertSafeCloneInputs(payload.cloneUrl, payload.commitSha, payload.repository);
 
   const safeJobDir = jobId.replace(/[^a-zA-Z0-9_-]/g, "_");
   const workspaceDir = path.join(env.BUILD_TEMP_DIR, safeJobDir);

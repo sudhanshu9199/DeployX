@@ -1,18 +1,11 @@
+import { Prisma } from "@prisma/client";
 import { Router } from "express";
-import { z } from "zod";
 import { prisma } from "../config/db.js";
 import { env } from "../config/env.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/requireAuth.js";
 import { verifyImageExists } from "../services/containerRuntime.js";
 import { runDemoDeploymentPipeline } from "../services/demoRunner.js";
-
-const createDeploymentSchema = z.object({
-  projectId: z.string().min(1),
-  commitSha: z.string().regex(/^[0-9a-f]{40}$/i, "Expected a 40-character commit SHA"),
-  branch: z.string().min(1).default("main"),
-  imageTag: z.string().min(1).optional(),
-});
 
 export const deploymentRouter = Router();
 
@@ -63,43 +56,13 @@ deploymentRouter.get("/:id", async (req: AuthenticatedRequest, res, next) => {
   }
 });
 
-deploymentRouter.post("/", async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const parsed = createDeploymentSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new AppError("Invalid deployment request payload", 400, "INVALID_PAYLOAD");
-    }
-
-    const project = await prisma.project.findFirst({
-      where: { id: parsed.data.projectId, userId: req.userId },
-      select: { id: true },
-    });
-
-    if (!project) {
-      throw new AppError("Project not found", 404, "PROJECT_NOT_FOUND");
-    }
-
-    const deployment = await prisma.deployment.create({
-      data: {
-        projectId: parsed.data.projectId,
-        commitSha: parsed.data.commitSha,
-        branch: parsed.data.branch,
-        imageTag: parsed.data.imageTag,
-        status: "QUEUED",
-      },
-    });
-
-    res.status(201).json({ data: deployment });
-  } catch (err) {
-    next(err);
-  }
-});
+// DX-008.4 (PT-10A): Legacy orphaned POST /api/deployments removed.
+// All new deployments must go through POST /api/projects/:id/deploy.
 
 /**
- * DX-005.6 & DX-005.1-R3: Immutable rollback endpoint.
- * - Verifies ownership & rollback eligibility (HEALTHY/STOPPED with imageTag)
- * - Confirms Docker image still exists before rollback (409 if pruned)
- * - Creates a NEW Deployment record referencing the old image & commit SHA
+ * DX-005.6 & DX-008.4 (PT-10B): Immutable rollback endpoint.
+ * - Verifies ownership, rollback eligibility, and no in-flight deployment (DB partial unique index)
+ * - In non-demo mode, returns explicit 501 until direct runtime rollback worker dispatch is wired
  */
 deploymentRouter.post("/:id/rollback", async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -123,7 +86,6 @@ deploymentRouter.post("/:id/rollback", async (req: AuthenticatedRequest, res, ne
       throw new AppError("Deployment not found", 404, "DEPLOYMENT_NOT_FOUND");
     }
 
-    // Pen-test fix: block rollback while another deployment is already running for this project
     const inFlight = await prisma.deployment.findFirst({
       where: {
         projectId: target.projectId,
@@ -155,43 +117,60 @@ deploymentRouter.post("/:id/rollback", async (req: AuthenticatedRequest, res, ne
       );
     }
 
-    const exists =
-      env.ENABLE_DEMO_WORKER === "true" ? true : await verifyImageExists(target.imageTag);
-    if (!exists) {
+    if (env.ENABLE_DEMO_WORKER !== "true") {
+      const exists = await verifyImageExists(target.imageTag);
+      if (!exists) {
+        throw new AppError(
+          `Docker image ${target.imageTag} is no longer available locally. Trigger a rebuild instead.`,
+          409,
+          "IMAGE_NOT_FOUND"
+        );
+      }
+      // DX-008.4 (PT-10B): Do not leave an orphaned QUEUED deployment when rollback runner isn't wired
       throw new AppError(
-        `Docker image ${target.imageTag} is no longer available locally. Trigger a rebuild instead.`,
-        409,
-        "IMAGE_NOT_FOUND"
+        "Direct container rollback worker dispatch is not enabled on this server instance yet.",
+        501,
+        "ROLLBACK_RUNTIME_NOT_CONNECTED"
       );
     }
 
-    const rollbackDeployment = await prisma.deployment.create({
-      data: {
-        projectId: target.projectId,
-        commitSha: target.commitSha,
-        branch: target.branch,
-        imageTag: target.imageTag,
-        status: "QUEUED",
-      },
-    });
-
-    if (env.ENABLE_DEMO_WORKER === "true") {
-      const proj = await prisma.project.findUnique({
-        where: { id: target.projectId },
-        select: { name: true, repoFullName: true },
-      });
-      if (proj) {
-        runDemoDeploymentPipeline({
-          deploymentId: rollbackDeployment.id,
+    let rollbackDeployment;
+    try {
+      rollbackDeployment = await prisma.deployment.create({
+        data: {
           projectId: target.projectId,
-          projectName: proj.name,
-          repoFullName: proj.repoFullName,
           commitSha: target.commitSha,
           branch: target.branch,
-          isRollback: true,
-          existingImageTag: target.imageTag,
-        });
+          imageTag: target.imageTag,
+          status: "QUEUED",
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new AppError(
+          "A deployment is already in progress for this project. Wait for it to finish before rolling back.",
+          409,
+          "DEPLOYMENT_IN_PROGRESS"
+        );
       }
+      throw err;
+    }
+
+    const proj = await prisma.project.findUnique({
+      where: { id: target.projectId },
+      select: { name: true, repoFullName: true },
+    });
+    if (proj) {
+      runDemoDeploymentPipeline({
+        deploymentId: rollbackDeployment.id,
+        projectId: target.projectId,
+        projectName: proj.name,
+        repoFullName: proj.repoFullName,
+        commitSha: target.commitSha,
+        branch: target.branch,
+        isRollback: true,
+        existingImageTag: target.imageTag,
+      });
     }
 
     res.status(201).json({

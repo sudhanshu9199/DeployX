@@ -13,8 +13,12 @@ import {
 } from "../services/sessionAuth.js";
 
 const OAUTH_STATE_COOKIE = "deployx_oauth_state";
+const OAUTH_NONCE_COOKIE = "deployx_oauth_nonce";
 const OAUTH_CODE_TTL_MS = 60 * 1000; // 60 seconds, single-use
-const pendingOAuthCodes = new Map<string, { userId: string; email: string; name: string; exp: number }>();
+const pendingOAuthCodes = new Map<
+  string,
+  { userId: string; email: string; name: string; clientNonce: string; exp: number }
+>();
 
 const devLoginSchema = z.object({
   email: z.string().trim().email(),
@@ -48,15 +52,29 @@ authRouter.get("/providers", (_req, res) => {
 /**
  * Initiates GitHub OAuth with a cryptographic `state` parameter stored in an HTTP-only cookie.
  */
-authRouter.get("/github", (_req, res, next) => {
+authRouter.get("/github", (req, res, next) => {
   if (!isGitHubOAuthConfigured()) {
     next(new AppError("GitHub OAuth is not configured on this server", 501, "OAUTH_NOT_CONFIGURED"));
+    return;
+  }
+
+  // DX-008.3 (PT-09): Bind OAuth transaction to the initiating browser's nonce
+  const clientNonce = typeof req.query.nonce === "string" ? req.query.nonce.trim() : "";
+  if (clientNonce.length < 16 || clientNonce.length > 128) {
+    next(new AppError("Missing or invalid OAuth browser nonce", 400, "INVALID_OAUTH_NONCE"));
     return;
   }
 
   const state = crypto.randomBytes(24).toString("base64url");
   const isProd = env.NODE_ENV === "production";
   res.cookie(OAUTH_STATE_COOKIE, state, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isProd,
+    maxAge: 10 * 60 * 1000,
+    path: "/",
+  });
+  res.cookie(OAUTH_NONCE_COOKIE, clientNonce, {
     httpOnly: true,
     sameSite: "lax",
     secure: isProd,
@@ -87,10 +105,12 @@ authRouter.get("/github/callback", async (req, res, next) => {
     const code = typeof req.query.code === "string" ? req.query.code : "";
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const storedState = req.cookies?.[OAUTH_STATE_COOKIE] as string | undefined;
+    const storedNonce = req.cookies?.[OAUTH_NONCE_COOKIE] as string | undefined;
     res.clearCookie(OAUTH_STATE_COOKIE, { path: "/" });
+    res.clearCookie(OAUTH_NONCE_COOKIE, { path: "/" });
 
-    if (!code || !state || !storedState) {
-      throw new AppError("Missing OAuth code or state", 400, "INVALID_OAUTH_STATE");
+    if (!code || !state || !storedState || !storedNonce) {
+      throw new AppError("Missing OAuth code, state, or browser nonce", 400, "INVALID_OAUTH_STATE");
     }
 
     const a = Buffer.from(state, "utf8");
@@ -175,6 +195,7 @@ authRouter.get("/github/callback", async (req, res, next) => {
       userId: user.id,
       email: user.email,
       name: user.name ?? resolvedName,
+      clientNonce: storedNonce,
       exp: Date.now() + OAUTH_CODE_TTL_MS,
     });
 
@@ -185,13 +206,35 @@ authRouter.get("/github/callback", async (req, res, next) => {
   }
 });
 
+// Helper exported for isolated login-CSRF unit tests (DX-008.3 / PT-09)
+export function registerOAuthExchangeForTest(
+  code: string,
+  entry: { userId: string; email: string; name: string; clientNonce: string; exp: number }
+): void {
+  pendingOAuthCodes.set(code, entry);
+}
+
 authRouter.post("/exchange", (req, res, next) => {
+  if (!isAllowedOrigin(req.header("origin"))) {
+    next(new AppError("Cross-origin exchange rejected", 403, "INVALID_ORIGIN"));
+    return;
+  }
+
   const code = typeof req.body?.code === "string" ? req.body.code : "";
+  const nonce = typeof req.body?.nonce === "string" ? req.body.nonce : "";
   const entry = code ? pendingOAuthCodes.get(code) : undefined;
   if (code) pendingOAuthCodes.delete(code); // Strictly single-use
 
   if (!entry || Date.now() > entry.exp) {
     next(new AppError("Invalid or expired OAuth exchange code", 401, "INVALID_OAUTH_CODE"));
+    return;
+  }
+
+  // DX-008.3 (PT-09): Verify code is redeemed by the exact browser that initiated OAuth
+  const providedBuf = Buffer.from(nonce, "utf8");
+  const expectedBuf = Buffer.from(entry.clientNonce, "utf8");
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    next(new AppError("OAuth browser nonce mismatch", 403, "INVALID_OAUTH_NONCE"));
     return;
   }
 

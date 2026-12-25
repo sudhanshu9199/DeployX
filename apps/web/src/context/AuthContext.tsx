@@ -5,7 +5,7 @@ interface AuthContextValue {
   user: ApiUser | null;
   loading: boolean;
   login: (email: string, name: string) => Promise<void>;
-  exchangeOAuthCode: (code: string) => Promise<void>;
+  exchangeOAuthCode: (code: string, nonce: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -37,10 +37,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   };
 
-  const exchangeOAuthCode = async (code: string) => {
+  const exchangeOAuthCode = async (code: string, nonce: string) => {
     const res = await apiFetch<{ user: ApiUser; csrfToken: string }>("/api/auth/exchange", {
       method: "POST",
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, nonce }),
     });
     setCsrfToken(res.csrfToken);
     setUser(res.user);

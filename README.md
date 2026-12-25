@@ -222,8 +222,8 @@ node scripts/send-test-webhook.mjs
 | React 19 Control Plane (`apps/web`) | `tsc --noEmit` `0` errors, `vite build` **`115.54 kB` gzip JS / `5.33 kB` gzip CSS** |
 | Live Dashboard → Container Deploy | `https://deployx-demo.localhost/health` → `{"status":"ok","uptimeSeconds":101}` |
 | Cross-process Socket.IO Logs | `52` sequential `BuildLog` rows (`1..52`), join-before-query replay (`DX-005.1-R2`) |
-| Zero-Downtime Blue-Green Cutover (`DX-007.2`) | **`TOTAL=100 OK=98 FAIL=2`** (`OLD_HITS=69` → `NEW_HITS=29` real traffic shift via `containerHostname`; 2 drops from `docker rm -f`) |
-| Backend Test Suite (`vitest run`) | **`21/21 passed`** (webhook crypto, `P2002` dedup, timeout kill, AES-256-GCM, Traefik, CSRF/session) |
+| Blue-Green Traffic Shift (`DX-007.2`) | **`TOTAL=100 OK=98 FAIL=2`** (`OLD_HITS=69` → `NEW_HITS=29` via `containerHostname`; **zero downtime NOT yet proven** due to 2 drops during `docker rm -f`) |
+| Backend Security & Test Suite (`vitest run`) | **`30/30 passed`** (webhook crypto, fail-closed `clone_url`, `P2002` lock, browser-bound OAuth nonce, SSRF, CSRF, timeout kill, AES-256-GCM, Traefik) |
 
 ### Documentation Index
 - [PROJECT_FLOW.md](./PROJECT_FLOW.md) — Complete Sprint 1–7 execution tracker

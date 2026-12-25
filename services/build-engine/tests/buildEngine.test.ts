@@ -5,14 +5,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { prisma } from "../src/config/db.js";
 import { AppError } from "../src/middleware/errorHandler.js";
 import * as buildQueue from "../src/services/buildQueue.js";
-import { buildImageTag } from "../src/services/dockerBuilder.js";
 import {
   extractBranchName,
   githubPushPayloadSchema,
   isDeletedBranchEvent,
+  isValidGitHubCloneUrl,
   verifyGitHubSignature,
   ZERO_SHA,
 } from "../src/services/githubWebhook.js";
+import { assertSafeCloneInputs, buildImageTag } from "../src/services/dockerBuilder.js";
+import { registerOAuthExchangeForTest } from "../src/routes/auth.route.js";
 import { runCommand } from "../src/services/processRunner.js";
 import {
   buildHardenedRunArgs,
@@ -391,6 +393,118 @@ describe("Pen-test: Deploy DoS guard, SSRF restriction & auth boundary", () => {
     });
 
     expect(res.status).toBe(401);
+  });
+
+  it("DX-008.1 (PT-07): rejects arbitrary HTTPS, IP, user-info, and mismatched GitHub clone URLs", () => {
+    expect(
+      isValidGitHubCloneUrl("https://github.com/sudhanshu9199/DeployX.git", "sudhanshu9199/DeployX")
+    ).toBe(true);
+    expect(isValidGitHubCloneUrl("https://evil.com/sudhanshu9199/DeployX.git")).toBe(false);
+    expect(isValidGitHubCloneUrl("https://169.254.169.254/owner/repo.git")).toBe(false);
+    expect(isValidGitHubCloneUrl("https://github.com@evil.com/owner/repo.git")).toBe(false);
+    expect(isValidGitHubCloneUrl("https://github.com.evil.com/owner/repo.git")).toBe(false);
+    expect(
+      isValidGitHubCloneUrl("https://github.com/attacker/other.git", "sudhanshu9199/DeployX")
+    ).toBe(false);
+    expect(() =>
+      assertSafeCloneInputs(
+        "https://evil.com/sudhanshu9199/DeployX.git",
+        "da77ee78d49dbbdccce814927214f02a832da33d",
+        "sudhanshu9199/DeployX"
+      )
+    ).toThrow();
+  });
+
+  it("DX-008.1 (PT-07): forged/mismatched clone_url webhook never reaches build queue", async () => {
+    vi.spyOn(prisma.webhookEvent, "create").mockResolvedValue({ id: "wh_evil" } as never);
+    vi.spyOn(prisma.webhookEvent, "update").mockResolvedValue({ id: "wh_evil" } as never);
+    const queueSpy = vi.spyOn(buildQueue, "enqueueBuildJob");
+    const raw = JSON.stringify({
+      ...VALID_PUSH,
+      repository: {
+        full_name: "sudhanshu9199/DeployX",
+        clone_url: "https://evil.example.com/sudhanshu9199/DeployX.git",
+      },
+    });
+    const res = await fetch(`${baseUrl}/api/webhooks/github`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-GitHub-Event": "push",
+        "X-GitHub-Delivery": "deliv-evil-clone",
+        "X-Hub-Signature-256": sign(raw),
+      },
+      body: raw,
+    });
+    expect(res.status).toBe(400);
+    expect(queueSpy).not.toHaveBeenCalled();
+  });
+
+  it("DX-008.2 (PT-08): returns 409 when DB partial unique index triggers P2002 on concurrent deploy", async () => {
+    vi.spyOn(prisma.project, "findFirst").mockResolvedValue({
+      id: "proj_race",
+      userId: "pentest_user",
+      name: "race-app",
+      repoFullName: "sudhanshu9199/DeployX",
+      cloneUrl: "https://github.com/sudhanshu9199/DeployX.git",
+      defaultBranch: "main",
+      contextPath: ".",
+    } as never);
+    vi.spyOn(prisma.deployment, "findFirst").mockResolvedValue(null);
+    vi.spyOn(prisma.deployment, "create").mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "6.19.3",
+      })
+    );
+
+    const res = await fetch(`${baseUrl}/api/projects/proj_race/deploy`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify({ commitSha: "da77ee78d49dbbdccce814927214f02a832da33d" }),
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("DEPLOYMENT_IN_PROGRESS");
+  });
+
+  it("DX-008.3 (PT-09): exchange code created in Browser A cannot be redeemed by Browser B", async () => {
+    registerOAuthExchangeForTest("code-browser-a", {
+      userId: "attacker_1",
+      email: "attacker@example.com",
+      name: "Attacker",
+      clientNonce: "browser-a-secret-nonce-123456",
+      exp: Date.now() + 60_000,
+    });
+
+    const res = await fetch(`${baseUrl}/api/auth/exchange`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: "code-browser-a",
+        nonce: "browser-b-wrong-nonce-999999",
+      }),
+    });
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("INVALID_OAUTH_NONCE");
+  });
+
+  it("DX-008.4 (PT-10A): legacy POST /api/deployments is removed (404)", async () => {
+    const res = await fetch(`${baseUrl}/api/deployments`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(404);
   });
 });
 

@@ -26,7 +26,9 @@ export function LoginPage() {
     if (oauthCode && !exchangedRef.current) {
       exchangedRef.current = true;
       setSubmitting(true);
-      exchangeOAuthCode(oauthCode)
+      const nonce = sessionStorage.getItem("deployx_oauth_nonce") ?? "";
+      sessionStorage.removeItem("deployx_oauth_nonce");
+      exchangeOAuthCode(oauthCode, nonce)
         .then(() => navigate("/", { replace: true }))
         .catch((err: unknown) => {
           setError(err instanceof Error ? err.message : "GitHub sign-in failed. Please try again.");
@@ -86,12 +88,21 @@ export function LoginPage() {
           ) : (
             <>
               {providers.github && (
-                <a href={`${API_BASE_URL || ""}/api/auth/github`} className="block">
-                  <Button type="button" className="w-full">
-                    <Github className="h-4 w-4" />
-                    Continue with GitHub
-                  </Button>
-                </a>
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={() => {
+                    // DX-008.3 (PT-09): Generate a browser-bound nonce kept in sessionStorage
+                    const bytes = new Uint8Array(24);
+                    crypto.getRandomValues(bytes);
+                    const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+                    sessionStorage.setItem("deployx_oauth_nonce", nonce);
+                    window.location.href = `${API_BASE_URL || ""}/api/auth/github?nonce=${encodeURIComponent(nonce)}`;
+                  }}
+                >
+                  <Github className="h-4 w-4" />
+                  Continue with GitHub
+                </Button>
               )}
 
               {providers.github && providers.demo && (

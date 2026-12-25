@@ -223,14 +223,27 @@ projectRouter.post("/:id/deploy", async (req: AuthenticatedRequest, res, next) =
     const commitSha =
       parsed.data.commitSha ?? (await resolveLatestCommitSha(project.repoFullName, branch));
 
-    const deployment = await prisma.deployment.create({
-      data: {
-        projectId: project.id,
-        commitSha,
-        branch,
-        status: "QUEUED",
-      },
-    });
+    let deployment;
+    try {
+      deployment = await prisma.deployment.create({
+        data: {
+          projectId: project.id,
+          commitSha,
+          branch,
+          status: "QUEUED",
+        },
+      });
+    } catch (err) {
+      // DX-008.2 (PT-08): Database partial unique index guarantees one in-flight deployment per project
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new AppError(
+          "A deployment is already in progress for this project. Wait for it to finish before deploying again.",
+          409,
+          "DEPLOYMENT_IN_PROGRESS"
+        );
+      }
+      throw err;
+    }
 
     if (env.ENABLE_DEMO_WORKER === "true") {
       runDemoDeploymentPipeline({
